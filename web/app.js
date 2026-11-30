@@ -30,18 +30,21 @@ let openProject = null;
 let projectScopeId;
 let pendingProjectView = '';
 let projectWriteTimer;
+let scheduledWriteFingerprint;
 let projectWriteInFlight = false;
 let projectWritePromise;
-let failedWriteFingerprint = null;
+let projectWriteFailure;
 let projectHistoryItems = [];
 let scenarioLlmOverrideInitialized = false;
 const projectScope = () => openProject ? {project_id: openProject.id} : {};
+const projectView = (view) => Boolean(openProject && view
+  && !['project-manager', 'api-providers', 'plugin-manager'].includes(view.id));
 
 function updateProjectScope() {
   const current = field('project-current');
   current.textContent = openProject ? field('project-name').value || '未命名项目' : '未打开项目';
   current.title = current.textContent;
-  field('project-scope').hidden = !openProject;
+  field('project-nav').hidden = !openProject;
   if (!openProject) setProjectNavOpen(false);
   updateWorkspaceTitle(document.querySelector('[data-workspace-view]:not([hidden])'));
   updateWorkspaceStatus();
@@ -55,8 +58,11 @@ function updateProjectScope() {
 function updateWorkspaceTitle(view) {
   if (!view) return;
   const title = view.dataset.workspaceView;
-  field('workspace-title').textContent = title;
-  const scope = openProject && view.id !== 'project-manager' ? `${field('project-current').textContent} · ` : '';
+  field('workspace-title-text').textContent = title;
+  field('stage-node-state').hidden = view.id !== 'pipeline-stage';
+  field('project-scope').hidden = !projectView(view);
+  field('workspace-path-page').textContent = title;
+  const scope = projectView(view) ? `${field('project-current').textContent} · ` : '';
   document.title = `${scope}${title} · Prisma`;
 }
 
@@ -204,6 +210,16 @@ function updateScenarioLlmOverrideUi() {
   const controls = field('config-llm-scenario-fields');
   controls.hidden = !enabled;
   controls.querySelectorAll('input, select, textarea').forEach((control) => { control.disabled = !enabled; });
+  field('config-llm-scenario-summary').textContent = enabled ? '已单独设置' : '继承项目文本设置';
+}
+
+function updateModelFields() {
+  for (const prefix of ['config-llm-', 'config-llm-scenario-']) {
+    field(`${prefix}api-fields`).hidden = field(`${prefix}mode`).value !== 'openai-compatible';
+  }
+  const online = field('config-image-mode').value === 'online';
+  field('config-image-online-fields').hidden = !online;
+  field('config-image-local-fields').hidden = online;
 }
 
 function applyProjectConfig(config = {}) {
@@ -348,17 +364,26 @@ function updatePipelineStatus({hasScenario, details, error, missing, ready}) {
 
 function updateWorkspaceStatus() {
   const dirty = projectHasEdits();
-  field('project-write').hidden = !openProject;
+  const view = document.querySelector('[data-workspace-view]:not([hidden])');
+  const projectPage = projectView(view);
+  const failed = dirty && projectWriteFailure?.fingerprint === editorFingerprint();
+  field('project-save-feedback').hidden = !projectPage;
+  field('project-save-error').hidden = !failed;
+  field('project-save-error-detail').textContent = failed ? projectWriteFailure.message : '';
+  field('project-write').hidden = !projectPage || !dirty;
   field('project-write').disabled = !dirty || projectWriteInFlight;
-  field('project-undo').hidden = !openProject;
-  field('project-history-open').hidden = !openProject;
+  field('project-write').textContent = failed ? '重试保存' : '立即保存';
+  field('project-undo').hidden = !projectPage || view.id !== 'project-config';
+  field('project-history-open').hidden = !projectPage;
   field('project-undo').disabled = projectHistoryItems.length < 2 || projectWriteInFlight;
   field('project-keep').hidden = Boolean(openProject) || !dirty;
   const saveState = field('project-write-state');
   saveState.classList.toggle('is-dirty', dirty);
-  saveState.textContent = openProject
-    ? projectWriteInFlight ? '正在写入…' : dirty ? '等待自动写入' : '已自动写入'
-    : dirty ? '当前内容还未加入项目' : '';
+  saveState.classList.toggle('error-text', failed);
+  const saveText = projectPage ? projectWriteInFlight ? '正在保存…'
+    : failed ? '保存失败，更改仍在本页' : dirty ? '有未保存更改' : '已保存到项目历史' : '';
+  if (saveState.textContent !== saveText) saveState.textContent = saveText;
+  updateModelFields();
   let configError = '';
   try { projectConfig(); } catch (error) { configError = error.message; }
   field('project-config-error').textContent = configError;
@@ -399,45 +424,48 @@ function updateWorkspaceStatus() {
   scheduleProjectWrite(Boolean(configError));
 }
 
-function scheduleProjectWrite(invalidConfig = false) {
+function cancelScheduledProjectWrite() {
   clearTimeout(projectWriteTimer);
+  scheduledWriteFingerprint = undefined;
+}
+
+function scheduleProjectWrite(invalidConfig = false) {
+  const fingerprint = editorFingerprint();
   if (!openProject || !projectHasEdits() || invalidConfig || projectWriteInFlight
-      || failedWriteFingerprint === editorFingerprint()) return;
-  projectWriteTimer = setTimeout(async () => {
-    projectWriteInFlight = true;
-    updateWorkspaceStatus();
-    const attemptFingerprint = editorFingerprint();
-    projectWritePromise = (async () => {
-      try {
-        await saveProject();
-        failedWriteFingerprint = null;
-      } catch (error) {
-        failedWriteFingerprint = attemptFingerprint;
-        message(`自动写入失败：${error.message}`, true);
-        field('project-write-state').textContent = '自动写入失败';
-        field('project-write-state').classList.add('is-dirty');
-      } finally {
-        projectWriteInFlight = false;
-        updateWorkspaceStatus();
-      }
-    })();
-    await projectWritePromise;
+      || projectWriteFailure?.fingerprint === fingerprint) {
+    cancelScheduledProjectWrite();
+    return;
+  }
+  if (scheduledWriteFingerprint === fingerprint) return;
+  cancelScheduledProjectWrite();
+  scheduledWriteFingerprint = fingerprint;
+  projectWriteTimer = setTimeout(() => {
+    scheduledWriteFingerprint = undefined;
+    writeProject().catch((error) => message(`保存失败：${error.message}`, true));
   }, 1500);
 }
 
-async function flushProjectWrite() {
-  clearTimeout(projectWriteTimer);
-  while (projectWriteInFlight) await projectWritePromise;
-  clearTimeout(projectWriteTimer);
-  if (openProject && projectHasEdits()) {
-    projectWriteInFlight = true;
+function writeProject() {
+  if (projectWriteInFlight) return projectWritePromise;
+  const fingerprint = editorFingerprint();
+  projectWriteInFlight = true;
+  projectWriteFailure = null;
+  projectWritePromise = saveProject().catch((error) => {
+    projectWriteFailure = {fingerprint, message: error.message};
+    throw error;
+  }).finally(() => {
+    projectWriteInFlight = false;
     updateWorkspaceStatus();
-    try { await saveProject(); }
-    finally {
-      projectWriteInFlight = false;
-      updateWorkspaceStatus();
-    }
-  }
+  });
+  updateWorkspaceStatus();
+  return projectWritePromise;
+}
+
+async function flushProjectWrite() {
+  cancelScheduledProjectWrite();
+  while (projectWriteInFlight) await projectWritePromise;
+  cancelScheduledProjectWrite();
+  if (openProject && projectHasEdits()) await writeProject();
 }
 
 function workspaceRoute(id) {
@@ -463,8 +491,9 @@ function revealActiveRouteNode() {
 }
 
 function setProjectNavOpen(open) {
-  field('project-nav').toggleAttribute('data-expanded', open);
+  field('workspace-sidebar').toggleAttribute('data-expanded', open);
   field('project-nav-toggle').setAttribute('aria-expanded', String(open));
+  field('project-nav-toggle').setAttribute('aria-label', open ? '收起导航' : '展开导航');
   if (open) revealActiveRouteNode();
 }
 
@@ -478,17 +507,24 @@ function setRouteNavOpen(open) {
 function syncNodeNavigation(nodes) {
   const menu = field('route-nav-children');
   const routes = nodes.map((node) => `#stage-${node.id}`);
-  if (Array.from(menu.querySelectorAll('a'), (link) => link.hash).join() === routes.join()) return;
+  const labels = nodes.map((node) => ({raw: '原文', scenario: '剧本 Scenario'})[node.id] || node.title);
+  if (Array.from(menu.querySelectorAll('a'), (link) => [link.hash, link.textContent]).join()
+      === routes.map((route, index) => [route, labels[index]]).join()) return;
   menu.replaceChildren(...nodes.map((node, index) => {
     const link = document.createElement('a');
     link.href = routes[index];
-    link.textContent = node.title;
+    link.textContent = labels[index];
     if (link.hash === location.hash) link.setAttribute('aria-current', 'page');
     return link;
   }));
 }
 
+let activeWorkspaceRoute = '';
+const workspaceScroll = new Map();
+
 function workspaceView() {
+  const content = field('workspace-content');
+  const previousScroll = content.scrollTop;
   const hash = location.hash.slice(1);
   let id;
   try { id = decodeURIComponent(hash); }
@@ -510,13 +546,13 @@ function workspaceView() {
     if (location.hash !== '#project-manager') history.replaceState(null, '', '#project-manager');
   }
   document.querySelectorAll('[data-workspace-view]').forEach((panel) => { panel.hidden = panel !== view; });
-  field('workspace-content').classList.toggle('workspace-content-ide', view.id === 'script-ide-workspace');
+  content.classList.toggle('workspace-content-ide', view.id === 'script-ide-workspace');
   const awaitingProject = !openProject && Boolean(pendingProjectView);
   let activeTab = view.id === 'pipeline-stage' ? id : view.id;
   if (awaitingProject) activeTab = pendingProjectView;
   const insideRoute = activeTab.startsWith('stage-');
   field('route-nav').toggleAttribute('data-active', insideRoute);
-  if (insideRoute) setRouteNavOpen(true);
+  if (!openProject) setRouteNavOpen(false);
   const hint = field('project-navigation-hint');
   hint.hidden = !awaitingProject;
   if (awaitingProject) hint.textContent = '打开一个项目即可进入所选节点。';
@@ -533,13 +569,22 @@ function workspaceView() {
     else link.removeAttribute('aria-current');
   });
   updateWorkspaceTitle(view);
+  field('workspace-stage-back').hidden = view.id !== 'pipeline-stage';
   field('workspace-map-link').hidden = ['projects', 'project-manager', 'pipeline-stage', 'api-providers', 'plugin-manager'].includes(view.id);
+  updateWorkspaceStatus();
+  const route = `${openProject?.id || ''}/${view.id === 'pipeline-stage' ? id : view.id}`;
+  const routeChanged = route !== activeWorkspaceRoute;
+  if (routeChanged) {
+    workspaceScroll.set(activeWorkspaceRoute, previousScroll);
+    activeWorkspaceRoute = route;
+  }
   if (stage && openProject) document.dispatchEvent(new CustomEvent('prisma-stage-change', {detail: stage[1]}));
   if (target && target !== view && target.id !== 'pipeline') {
     const disclosure = target.closest('details');
     if (disclosure) disclosure.open = true;
     target.scrollIntoView({block: 'start', inline: 'nearest'});
-  } else field('workspace-content').scrollTo(0, 0);
+  } else if (routeChanged) content.scrollTo(0, workspaceScroll.get(route) || 0);
+  if (routeChanged) field('workspace-title').focus({preventScroll: true});
   document.dispatchEvent(new CustomEvent('prisma-view-change', {detail: view.id}));
 }
 
@@ -562,14 +607,16 @@ field('nav-project-library').addEventListener('click', () => {
   if (location.hash === '#project-manager') workspaceView();
 });
 field('project-nav-toggle').addEventListener('click', (event) => {
-  setProjectNavOpen(event.currentTarget.getAttribute('aria-expanded') !== 'true');
+  const open = event.currentTarget.getAttribute('aria-expanded') !== 'true';
+  setProjectNavOpen(open);
+  if (open) (field('workspace-sidebar').querySelector('[aria-current="page"]') || field('nav-project-library')).focus();
 });
 field('route-nav-toggle').addEventListener('click', (event) => {
   const open = event.currentTarget.getAttribute('aria-expanded') !== 'true';
   setRouteNavOpen(open);
   if (open) revealActiveRouteNode();
 });
-field('project-nav').addEventListener('keydown', (event) => {
+field('workspace-sidebar').addEventListener('keydown', (event) => {
   const toggle = field('project-nav-toggle');
   if (event.key !== 'Escape' || toggle.getAttribute('aria-expanded') !== 'true') return;
   setProjectNavOpen(false);
@@ -599,8 +646,8 @@ async function request(path, data) {
     body: JSON.stringify(data),
   });
   if (!response.ok) {
-    const error = await response.json();
-    throw new Error(error.error);
+    const error = await response.json().catch(() => null);
+    throw new Error(error?.error || `请求失败（HTTP ${response.status}）`);
   }
   return response;
 }
@@ -1169,29 +1216,36 @@ field('sample').addEventListener('click', () => {
   message('已载入车站样例。通过后可在 Scenario 节点生成剧本。');
 });
 
-let scenarioTrialProject;
+let scenarioTrialDefaults;
 function updateScenarioRunMode() {
   const local = field('scenario-run-mode').value === 'rules';
   const controls = field('scenario-run-parameters');
   controls.hidden = controls.disabled = local;
+  const model = field('scenario-run-model');
+  field('scenario-effective-model').textContent = local ? '本次使用本地规则解析'
+    : `本次使用 ${model.selectedOptions[0]?.textContent || '工作区默认模型'}`;
+  field('scenario-run-scope').textContent = field('config-llm-scenario-enabled').checked
+    ? '此任务 · 已单独设置' : '此任务 · 继承项目文本设置';
 }
 
 function initScenarioTrial() {
-  if (scenarioTrialProject === openProject?.id) return;
   const config = projectConfig();
   const override = config.llm_overrides.scenario;
   const settings = override.enabled ? {...config.llm, ...override.settings} : config.llm;
+  const defaults = JSON.stringify([openProject?.id, override.enabled, settings]);
+  if (scenarioTrialDefaults === defaults) return;
   for (const [key, suffix] of Object.entries(llmSettingSuffixes)) field(`scenario-run-${suffix}`).value = settings[key];
-  scenarioTrialProject = openProject?.id;
+  scenarioTrialDefaults = defaults;
   updateScenarioRunMode();
 }
-document.addEventListener('prisma-project-change', () => { scenarioTrialProject = undefined; });
+document.addEventListener('prisma-project-change', () => { scenarioTrialDefaults = undefined; });
 document.addEventListener('prisma-node-tools', ({detail}) => {
   if (detail === 'scenario') {
     try { initScenarioTrial(); } catch (error) { message(error.message, true); }
   }
 });
 field('scenario-run-mode').onchange = updateScenarioRunMode;
+field('scenario-run-model').addEventListener('change', updateScenarioRunMode);
 
 field('draft').addEventListener('click', (event) => {
   if (scenario.value.trim() && !event.currentTarget.dataset.stageRetry && !confirm('用新草稿替换当前 Scenario？')) return;
@@ -1492,21 +1546,15 @@ async function refreshProjects() {
       open.type = 'button';
       open.setAttribute('aria-label', `打开项目「${item.label}」`);
     }
-    const top = document.createElement('span');
-    top.className = 'project-card-top';
-    const icon = document.createElement('span');
-    icon.className = 'project-card-icon';
-    icon.append(uiIcon('folder'));
-    top.append(icon);
-    if (item.id === openProject?.id) {
-      const current = document.createElement('span');
-      current.className = 'project-card-current';
-      current.textContent = '当前项目';
-      top.append(current);
-    }
     const title = document.createElement('strong');
     title.className = 'project-card-title';
     title.textContent = item.label;
+    if (item.id === openProject?.id) {
+      const current = document.createElement('span');
+      current.className = 'project-card-current';
+      current.textContent = ' · 当前项目';
+      title.append(current);
+    }
     const footer = document.createElement('span');
     footer.className = 'project-card-footer';
     const date = document.createElement('span');
@@ -1516,7 +1564,10 @@ async function refreshProjects() {
       : '项目工作区';
     footer.append(date);
     if (!trash) {
-      footer.append(uiIcon('forward'));
+      const label = document.createElement('span');
+      label.className = 'project-open-label';
+      label.textContent = '打开';
+      footer.append(label);
       open.addEventListener('click', () => {
         if (!allowProjectSwitch()) return;
         run(open, '正在写入并打开项目…', async () => {
@@ -1525,7 +1576,7 @@ async function refreshProjects() {
         });
       });
     }
-    open.append(top, title, footer);
+    open.append(title, footer);
     const actions = document.createElement('div');
     actions.className = 'project-card-actions';
     const change = document.createElement('button');
@@ -1553,6 +1604,8 @@ async function refreshProjects() {
   field('project-empty-detail').textContent = trash ? '删除的项目会显示在这里。'
     : '新建空白项目，或导入 TXT、Markdown 开始制作。';
   field('project-empty-detail').hidden = Boolean(items.length);
+  field('project-create-empty').hidden = trash || Boolean(items.length);
+  field('project-create-open').hidden = trash || !items.length;
   field('project-count').textContent = `${total} 个项目`;
   field('project-pages').hidden = total <= limit;
   field('project-prev').disabled = projectPageOffset === 0;
@@ -1625,9 +1678,10 @@ async function refreshProjectHistory() {
 
 async function loadProject(id, revision, destination = pendingProjectView || 'projects') {
   if (!id) throw new Error('请选择要打开的项目。');
-  clearTimeout(projectWriteTimer);
+  cancelScheduledProjectWrite();
   const response = await request('/api/workspace/project/open', {id, revision});
   const project = await response.json();
+  projectWriteFailure = null;
   openProject = {id: project.id, revision: project.revision};
   pendingProjectView = '';
   projectAddress(project.id);
@@ -1675,11 +1729,13 @@ async function saveProject(copy = false, title = field('project-name').value.tri
     if (file) managedAssets.set(file, id);
   }
   field('project-save-copy').disabled = false;
-  if (unchanged) editorBaseline = editorFingerprint();
+  editorBaseline = unchanged ? editorFingerprint() : fingerprint;
   updateProjectScope();
-  await refreshProjects();
-  await refreshProjectHistory();
-  message(`已写入「${project.title}」的历史版本。`);
+  document.dispatchEvent(new Event('prisma-pipeline-refresh'));
+  const reads = await Promise.allSettled([refreshProjects(), refreshProjectHistory()]);
+  const failure = reads.find((read) => read.status === 'rejected');
+  if (failure) message(`项目已保存，暂时无法刷新列表或历史：${failure.reason.message}`, true);
+  else message(`已写入「${project.title}」的历史版本。`);
 }
 
 field('project-save-copy').onclick = (event) => {
@@ -1690,7 +1746,7 @@ field('project-save-copy').onclick = (event) => {
     await saveProject(true, name);
   });
 };
-field('project-create-open').onclick = () => {
+field('project-create-open').onclick = field('project-create-empty').onclick = () => {
   field('project-create-dialog').showModal();
   field('project-new-name').focus();
 };
@@ -1732,6 +1788,7 @@ field('project-keep').onclick = (event) => {
   });
 };
 function resetProjectEditor() {
+  projectWriteFailure = null;
   openProject = null;
   pendingProjectView = '';
   projectAddress();

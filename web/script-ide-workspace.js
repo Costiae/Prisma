@@ -592,6 +592,8 @@ function attachScriptWorkspace({get, pane, active, api, element, button, operate
   }
 
   async function show(mode = view) {
+    const buffer = active();
+    if (!buffer || !Object.keys(buffer.files).length) mode = 'source';
     view = mode;
     const stamp = ++ticket;
     for (const control of nav) {
@@ -600,7 +602,6 @@ function attachScriptWorkspace({get, pane, active, api, element, button, operate
       get('view-' + control.dataset.ideView).hidden = !current;
     }
     sync();
-    const buffer = active();
     if (!buffer?.loaded) return;
     try {
       if (mode === 'story' || mode === 'flow') await readStory(stamp, buffer);

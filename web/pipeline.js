@@ -29,12 +29,23 @@
   const outputs = new Map();
   const inputChoices = new Map();
   const graph = pipeline.querySelector('.flow-graph');
+  const viewport = graph.parentElement;
   const stageView = field('pipeline-stage');
   const tools = field('stage-tools');
+  let startNode = '';
+  let locateOnEntry = true;
+  const zoomLevels = [0.75, 0.9, 1, 1.15, 1.3, 1.5];
+  let zoomIndex = 2;
+  let mapProject;
+  const mapViews = new Map();
+  let neighborhoodKey = '';
+  let previewKey = '';
+  let renderedVersionKey = '';
+  const compactTask = matchMedia('(max-width: 1199px)');
 
   const selected = () => selectedNode;
   const head = (node) => state?.nodes[node];
-  const stageTitle = (node) => nodesById.get(node).title;
+  const stageTitle = (node) => ({raw: '原文', scenario: '剧本 Scenario'})[node] || nodesById.get(node)?.title || node;
   const draftKey = () => `${openProject?.id}/${selected()}`;
   const incoming = (node) => state?.roadmap.edges.filter((edge) => edge.target === node) || [];
   const outgoing = (node) => state?.roadmap.edges.filter((edge) => edge.source === node) || [];
@@ -122,7 +133,40 @@
     });
   }
 
-  async function previewResource(resource, panel = field('stage-resource-preview')) {
+  function scenarioPreview(panel, story, editable = false) {
+    if (!Array.isArray(story?.chapters)) return false;
+    const chapters = story.chapters;
+    const scenes = chapters.flatMap((chapter) => chapter.scenes);
+    panel.append(element('p', `${chapters.length} 章 · ${scenes.length} 场`, 'hint'));
+    const append = (parent, chapter, lines) => {
+      if (!lines.length) return;
+      parent.append(element('h4', chapter.title || `第 ${chapter.id} 章`));
+      for (const line of lines) parent.append(element('p', line.speaker ? `${line.speaker}：${line.text}` : line.text));
+    };
+    let remaining = 12;
+    for (const chapter of chapters) {
+      const lines = chapter.scenes.flatMap((scene) => scene.lines);
+      append(panel, chapter, lines.slice(0, remaining));
+      remaining -= Math.min(remaining, lines.length);
+      if (remaining <= 0) break;
+    }
+    if (editable) {
+      const full = element('a', '打开完整剧本');
+      full.href = '#scene-panel';
+      panel.append(full);
+    } else if (scenes.reduce((count, scene) => count + scene.lines.length, 0) > 12) {
+      const details = element('details');
+      details.append(element('summary', '展开完整剧本'));
+      details.addEventListener('toggle', () => {
+        if (!details.open || details.childElementCount > 1) return;
+        for (const chapter of chapters) append(details, chapter, chapter.scenes.flatMap((scene) => scene.lines));
+      });
+      panel.append(details);
+    }
+    return true;
+  }
+
+  async function previewResource(resource, panel = field('stage-resource-preview'), scroll = true) {
     const sequence = ++previewSequence;
     previewRequests.set(panel, sequence);
     const project = openProject?.id;
@@ -153,10 +197,10 @@
         link.href = url;
         panel.append(link);
       }
-      if (content != null) panel.append(element('pre',
+      if (content != null && !(resource.kind === 'scenario' && scenarioPreview(panel, content))) panel.append(element('pre',
         typeof content === 'string' ? content : JSON.stringify(content, null, 2), 'stage-version-content'));
       if (meta.family) panel.append(element('p', `底模系列 · ${meta.family}`, 'hint'));
-      panel.scrollIntoView({block: 'nearest'});
+      if (scroll) panel.scrollIntoView({block: 'nearest'});
     } catch (error) {
       if (sequence === previewRequests.get(panel) && project === openProject?.id) {
         panel.replaceChildren(element('p', error.message, 'error-text'));
@@ -166,7 +210,41 @@
 
   function renderVersion(item) {
     const block = document.createDocumentFragment();
-    block.append(element('p', `版本 ${item.id.slice(0, 10)}`, 'stage-version-id'));
+    const version = element('p', `版本 ${item.id.slice(0, 10)} `, 'stage-version-id');
+    version.title = item.id;
+    const copy = element('button', '复制版本 ID', 'text-button');
+    copy.type = 'button';
+    copy.onclick = async () => {
+      try { await navigator.clipboard.writeText(item.id); showMessage('已复制版本 ID。'); }
+      catch (error) { showMessage(error.message, true); }
+    };
+    version.append(copy);
+    block.append(version);
+    if (inputVersionsChanged(selected(), item)) {
+      block.append(element('p', '待复核 · 上游已提供新版本。', 'stage-changed-input'));
+    }
+    const recordedInputs = item.inputs || {};
+    const currentInputs = selectedInputs(selected()).received;
+    const sources = new Set([...Object.keys(recordedInputs), ...Object.keys(currentInputs)]);
+    if (sources.size) {
+      const details = element('details');
+      details.append(element('summary', '对照输入版本'));
+      const list = element('ul', '', 'stage-reference-list');
+      const shortId = (id) => {
+        const short = element('code', id ? id.slice(0, 10) : '无');
+        if (id) short.title = id;
+        return short;
+      };
+      for (const source of sources) {
+        const row = element('li');
+        const versions = element('span', '审核时 ');
+        versions.append(shortId(recordedInputs[source]), ' · 当前 ', shortId(currentInputs[source]));
+        row.append(stageLink(source), versions);
+        list.append(row);
+      }
+      details.append(list);
+      block.append(details);
+    }
     if (item.content) block.append(element('pre', item.content, 'stage-version-content'));
     if (item.references.length) {
       const list = element('ul', '', 'stage-reference-list');
@@ -186,6 +264,20 @@
   let approvedSelection = '';
   let approvedRequest = 0;
   let approvedDetailRequest = 0;
+  const compactAssets = matchMedia('(max-width: 767px)');
+
+  function approvedListView() {
+    approvedView.removeAttribute('data-detail');
+    ([...approvedList.querySelectorAll('button')].find((button) => button.dataset.version === approvedSelection)
+      || approvedQuery).focus({preventScroll: true});
+  }
+
+  function approvedBack() {
+    const button = element('button', '返回资产列表', 'text-button approved-back');
+    button.type = 'button';
+    button.onclick = approvedListView;
+    return button;
+  }
 
   async function showApproved(item, force = false) {
     const selection = item?.id || '';
@@ -198,7 +290,7 @@
     approvedDetail.hidden = !item;
     approvedDetail.replaceChildren();
     if (!item) return;
-    approvedDetail.append(element('p', '正在读取成果…', 'hint'));
+    approvedDetail.append(approvedBack(), element('p', '正在读取成果…', 'hint'));
     const project = openProject.id;
     try {
       const response = await request('/api/pipeline/approved', {project_id: project, node: item.node});
@@ -206,7 +298,7 @@
       if (sequence !== approvedDetailRequest || project !== openProject?.id) return;
       const entry = result.items[0];
       if (entry?.id !== item.id) {
-        approvedDetail.replaceChildren(element('p', '成果版本已变更，请刷新列表。', 'hint'));
+        approvedDetail.replaceChildren(approvedBack(), element('p', '成果版本已变更，请刷新列表。', 'hint'));
         return;
       }
       const heading = element('div', '', 'approved-detail-heading');
@@ -236,7 +328,7 @@
       const version = element('p', `版本 ${entry.id.slice(0, 10)} · ${new Date(entry.updated).toLocaleString('zh-CN')}`,
         'stage-version-id');
       version.title = entry.id;
-      approvedDetail.replaceChildren(heading, version, actions);
+      approvedDetail.replaceChildren(approvedBack(), heading, version, actions);
       if (entry.needs_review) approvedDetail.append(element('p', '直接上游的通过版本已变化。', 'hint'));
       if (entry.content) approvedDetail.append(element('pre', entry.content, 'stage-version-content'));
       if (entry.references.length) {
@@ -246,10 +338,12 @@
         const list = element('ul', '', 'stage-reference-list');
         list.append(...resourceList(entry.references, preview));
         approvedDetail.append(element('h3', '关联资源'), list, preview);
+        const lead = entry.references.find(({kind}) => ['asset', 'artifact', 'source', 'scenario', 'prompt'].includes(kind));
+        if (lead) previewResource(lead, preview, false);
       }
     } catch (error) {
       if (sequence === approvedDetailRequest && project === openProject?.id) {
-        approvedDetail.replaceChildren(element('p', error.message, 'error-text'));
+        approvedDetail.replaceChildren(approvedBack(), element('p', error.message, 'error-text'));
       }
     }
   }
@@ -271,12 +365,18 @@
       const summary = lead?.label || item.content || `版本 ${item.id.slice(0, 10)}`;
       const more = item.references.length > 1 ? ` · 另有 ${item.references.length - 1} 项资源` : '';
       button.append(heading, element('span', summary + more, 'approved-row-summary'));
-      button.addEventListener('click', () => showApproved(item));
+      button.addEventListener('click', () => {
+        approvedView.dataset.detail = '';
+        showApproved(item);
+        if (compactAssets.matches) approvedDetail.focus({preventScroll: true});
+      });
       row.append(button);
       return row;
     }));
     const empty = field('approved-empty');
     empty.hidden = matches.length > 0;
+    field('approved-clear').hidden = !approvedItems.length || (!query && !approvedFilter.value);
+    if (!matches.length) approvedView.removeAttribute('data-detail');
     empty.textContent = approvedItems.length ? '没有符合筛选条件的成果。' : '在任一制作节点点击「通过」，成果就会出现在这里。';
     approvedStatus.textContent = `${matches.length} 项成果`;
     const selected = matches.find((item) => item.id === approvedSelection) || matches[0];
@@ -310,14 +410,19 @@
   field('approved-refresh').addEventListener('click', refreshApproved);
   approvedQuery.addEventListener('input', () => renderApproved());
   approvedFilter.addEventListener('change', () => renderApproved());
+  field('approved-clear').onclick = () => {
+    approvedQuery.value = approvedFilter.value = '';
+    renderApproved();
+    approvedQuery.focus();
+  };
 
   function stageButton(node, className) {
     const button = element('button', '', `flow-node is-${node.kind || 'live'} ${className}`);
     button.type = 'button';
     button.dataset.node = node.id;
-    button.title = node.title;
+    button.title = stageTitle(node.id);
     const title = element('span', '', 'node-title');
-    title.append(element('span', node.title), element('span', '', 'stage-status'));
+    title.append(element('span', stageTitle(node.id)), element('span', '', 'stage-status'));
     button.append(title);
     return button;
   }
@@ -329,9 +434,8 @@
     syncNodeNavigation(nodes);
     const layout = layoutRoadmap(state.roadmap);
     nodesById = new Map(nodes.map((node) => [node.id, node]));
-    const start = nodes.find(({id}) => !edges.some((edge) => edge.target === id && !edge.feedback));
-    field('flow-start').href = `#stage-${start.id}`;
-    field('flow-start').hidden = false;
+    startNode = nodesById.has('raw') ? 'raw'
+      : nodes.find(({id}) => !edges.some((edge) => edge.target === id && !edge.feedback))?.id || '';
     const svg = pipeline.querySelector('.flow-edges');
     graph.style.width = `${layout.width}px`;
     graph.style.height = `${layout.height}px`;
@@ -374,21 +478,82 @@
       row.insertCell().textContent = node.output;
       row.insertCell().append(links(outgoing(node.id).map((edge) => edge.target), '在此归档'));
     }
-    const shortcuts = field('flow-shortcuts');
-    const quickLinks = nodes.filter((node) => node.kind !== 'plan' && node.panels?.length).map((node) => {
-      const link = stageLink(node.id);
-      link.className = 'route-step';
-      return link;
-    });
-    shortcuts.replaceChildren(...quickLinks);
-    shortcuts.parentElement.hidden = !quickLinks.length;
     mountedRoadmap = signature;
   }
+
+  function locateNode(node, focus = false) {
+    const button = graph.querySelector(`[data-node="${CSS.escape(node)}"]`);
+    if (!button || !viewport.clientWidth) return false;
+    const pad = 16;
+    const scale = zoomLevels[zoomIndex];
+    const left = Math.max(0, button.offsetLeft * scale - pad);
+    const top = Math.max(0, button.offsetTop * scale - pad);
+    viewport.scrollTo({left, top, behavior: 'instant'});
+    if (focus) button.focus({preventScroll: true});
+    return true;
+  }
+
+  function locateStart() {
+    if (locateOnEntry && startNode && !field('projects').hidden && locateNode(startNode)) locateOnEntry = false;
+  }
+
+  function setMapZoom(index) {
+    zoomIndex = index;
+    graph.style.zoom = zoomLevels[index];
+    field('flow-zoom-level').textContent = `${Math.round(zoomLevels[index] * 100)}%`;
+    field('flow-zoom-out').disabled = index === 0;
+    field('flow-zoom-in').disabled = index === zoomLevels.length - 1;
+  }
+
+  function changeMapZoom(step) {
+    const index = Math.min(zoomLevels.length - 1, Math.max(0, zoomIndex + step));
+    const ratio = zoomLevels[index] / zoomLevels[zoomIndex];
+    const left = viewport.scrollLeft * ratio;
+    const top = viewport.scrollTop * ratio;
+    setMapZoom(index);
+    viewport.scrollTo(left, top);
+  }
+
+  field('flow-zoom-out').onclick = () => changeMapZoom(-1);
+  field('flow-zoom-in').onclick = () => changeMapZoom(1);
+  field('flow-locate').onclick = () => locateNode(nodesById.has(selected()) ? selected() : startNode, true);
+  field('flow-list-toggle').onclick = (event) => {
+    const list = field('flow-list');
+    list.hidden = !list.hidden;
+    event.currentTarget.setAttribute('aria-expanded', String(!list.hidden));
+    if (!list.hidden) list.querySelector('button')?.focus();
+  };
+  field('flow-list').addEventListener('keydown', (event) => {
+    if (event.key !== 'Escape') return;
+    field('flow-list-toggle').click();
+    field('flow-list-toggle').focus();
+  });
+  new ResizeObserver(locateStart).observe(viewport);
 
   function updateMap() {
     for (const line of mapEdges) {
       line.classList.toggle('is-released', Boolean(release({source: line.dataset.from, target: line.dataset.to})));
       line.classList.toggle('is-related', [line.dataset.from, line.dataset.to].includes(selected()));
+    }
+    if (state) {
+      const start = field('flow-start');
+      start.hidden = !startNode;
+      start.href = `#stage-${startNode}`;
+      start.textContent = startNode === 'raw' ? raw.value.trim() ? '审核原文' : '录入原文' : `打开${stageTitle(startNode)}`;
+      const shortcuts = field('flow-shortcuts');
+      const targets = state.roadmap.nodes.filter((node) => node.id !== startNode && node.kind !== 'plan'
+        && node.panels?.length && ['waiting_review', 'waiting_processing'].includes(nodeStatus(node.id)));
+      const signature = targets.map((node) => node.id).join(',');
+      if (shortcuts.dataset.targets !== signature) {
+        shortcuts.dataset.targets = signature;
+        shortcuts.replaceChildren(...targets.map((node) => {
+          const link = stageLink(node.id);
+          link.className = 'route-step';
+          return link;
+        }));
+      }
+      shortcuts.parentElement.hidden = !targets.length;
+      locateStart();
     }
     for (const button of pipeline.querySelectorAll('.flow-node')) {
       renderNodeStatus(button.querySelector('.stage-status'), button.dataset.node);
@@ -415,7 +580,7 @@
     const button = badge.closest('.flow-node');
     if (button) {
       button.dataset.flowStatus = status;
-      button.title = `${nodesById.get(node).title} · ${value}`;
+      button.title = `${stageTitle(node)} · ${value}`;
       if (button.classList.contains('stage-mini-node')) {
         button.setAttribute('aria-label', button.title + (button.dataset.neighbor === 'focus' ? ' · 当前节点' : ''));
       }
@@ -488,27 +653,84 @@
     if (!node || !state || !activeStage) return;
     const summary = pipelineSummaries[node.activity || node.snapshot] || kinds[node.kind || 'live'];
     const snapshot = {source: '原文', scenario: '剧本', assets: '项目素材', cues: '演出绑定'}[node.snapshot];
-    const live = currentOutput(node.id);
     const status = nodeStatus(node.id);
-    const missing = selectedInputs(node.id).missing.map((port) => port.title);
-    field('flow-detail-state').textContent = status === 'waiting_upstream'
-      ? `缺少上游输入：${missing.join('、')}` : `工作区 · ${summary}`;
+    const inputs = selectedInputs(node.id);
+    const missing = inputs.missing.map((port) => port.title);
+    const blocked = field('stage-blocked');
+    const blockedKey = node.id + ':' + missing.join(',') + ':' + inputs.missing.flatMap((port) => port.sources).join(',');
+    blocked.hidden = !missing.length;
+    if (blocked.dataset.key !== blockedKey) {
+      blocked.dataset.key = blockedKey;
+      const title = node.id === 'scenario' ? '先通过原文，才能生成或导入剧本。'
+        : `还需要${missing.join('、')}。`;
+      const links = element('div', '', 'stage-table-links');
+      for (const source of new Set(inputs.missing.flatMap((port) => port.sources))) {
+        const link = stageLink(source);
+        link.textContent = `去${stageTitle(source)}节点`;
+        links.append(link);
+      }
+      blocked.replaceChildren(element('p', title), links);
+    }
+    field('flow-detail-state').textContent = summary;
+    const targets = outgoing(node.id).map((edge) => edge.target);
+    const retryTool = field(node.retry_control);
+    const retryHint = node.id === 'scenario' ? '重试会使用本页参数重新生成剧本。'
+      : retryTool && !retryTool.disabled ? `重试会再次执行「${retryTool.textContent.trim()}」。`
+      : snapshot && readySnapshot(node.id) ? `重试会重新载入项目中的${snapshot}。`
+      : '重试后可调整本页的内容或产物。';
+    const delivery = targets.length === 1 ? `通过后发送到${stageTitle(targets[0])}。`
+      : targets.length ? `通过后发送到 ${targets.length} 个直接下游。` : '通过后归档此成果。';
     const guidance = {
-      unfinished: '导入数据，或等待上游放行。',
-      waiting_upstream: `缺少上游输入：${missing.join('、')}。`,
-      waiting_processing: '所需输入已到齐，可以运行工具或选用已有产物。',
-      processing: '工具正在处理。完成后可审核产物。',
-      waiting_review: '检查当前产物，再选择「重试」或「通过」。',
-      released: '当前版本已通过，直接下游可使用。',
+      unfinished: '请先准备可审核的成果。',
+      waiting_upstream: `补齐${missing.join('、')}后可继续。`,
+      waiting_processing: '完成制作后可以审核成果。',
+      processing: '任务处理中，完成后可以审核成果。',
+      waiting_review: delivery,
+      released: `版本 ${head(node.id)?.id.slice(0, 10) || ''} 已通过。`,
       skipped: '直接下游已使用其他输入完成，本节点暂无需提供产物。',
     };
-    field('stage-next-step').textContent = status === 'processing' || status === 'waiting_upstream' ? guidance[status]
-      : pickedResource()
-      ? '通过时使用所选的已有产物。'
-      : status === 'waiting_review' && readySnapshot(node.id) ? `当前项目已有${snapshot}，请审核后通过。`
-      : status === 'waiting_review' && live?.label ? `当前成果 · ${live.label}。请审核后通过。`
-      : guidance[status];
+    const passable = !missing.length && !busy && status !== 'processing' && Object.keys(passPayload()).length > 0;
+    field('stage-next-step').textContent = missing.length ? guidance.waiting_upstream
+      : status === 'waiting_review' && !passable ? '请先选用或生成可审核的成果。' : guidance[status];
+    field('stage-retry-hint').textContent = retryHint;
+    const links = field('stage-delivery-links');
+    const delivered = head(node.id)?.status === 'released' ? [...new Set(targets)] : [];
+    const deliveryKey = `${node.id}:${head(node.id)?.id || ''}:${delivered.join(',')}`;
+    if (links.dataset.key !== deliveryKey) {
+      links.dataset.key = deliveryKey;
+      links.replaceChildren(...delivered.map(stageLink));
+    }
+    stageView.dataset.taskState = status;
+    field('stage-task-tools').hidden = Boolean(missing.length);
+    field('stage-task-output').hidden = Boolean(missing.length && !head(node.id));
+    field('stage-pass').classList.toggle('primary', status === 'waiting_review' && passable);
+    if (node.id === 'scenario') {
+      const review = ['waiting_review', 'released'].includes(status);
+      const parameters = field('scenario-tool-parameters');
+      if (parameters.dataset.review !== String(review)) {
+        parameters.dataset.review = String(review);
+        parameters.open = !review;
+        field('scenario-panel').open = !review;
+        field('scene-panel').open = false;
+      }
+      field('draft').classList.toggle('primary', !missing.length && !review);
+      field('stage-output-heading').textContent = scenario.value || head(node.id)?.references.some(({kind}) => kind === 'scenario')
+        ? '剧本预览' : '本节点成果';
+    } else field('stage-output-heading').textContent = '本节点成果';
+    arrangeTask();
   }
+
+  function arrangeTask() {
+    const task = stageView.querySelector('.node-task');
+    const output = field('stage-task-output');
+    const review = ['waiting_review', 'released'].includes(stageView.dataset.taskState);
+    const previewFirst = review && compactTask.matches && selected() !== 'raw';
+    if ((task.firstElementChild === output) !== previewFirst) {
+      task.prepend(previewFirst ? output : field('stage-task-tools'));
+    }
+  }
+
+  compactTask.addEventListener('change', arrangeTask);
 
   function svgElement(tag, attrs = {}, content = '') {
     const item = document.createElementNS('http://www.w3.org/2000/svg', tag);
@@ -518,16 +740,29 @@
   }
 
   function renderNeighborhood(node) {
+    const inputs = selectedInputs(node);
     const upstream = incoming(node);
     const downstream = outgoing(node);
-    const maximum = Math.max(1, upstream.length, downstream.length);
-    const rowGap = 88;
-    const boxWidth = 152;
-    const boxHeight = 66;
-    const height = Math.max(90, (maximum - 1) * rowGap + boxHeight + 12);
+    const missingSources = inputs.missing.flatMap((port) => port.sources);
+    const upstreamEdge = upstream.find(({source}) => missingSources.includes(source))
+      || upstream.find(({source}) => inputs.received[source]) || upstream[0];
+    const downstreamEdge = downstream[0];
+    const lineup = [
+      ...(upstreamEdge ? [[upstreamEdge.source, 'upstream']] : []),
+      [node, 'focus'],
+      ...(downstreamEdge ? [[downstreamEdge.target, 'downstream']] : []),
+    ];
+    const key = JSON.stringify([node, upstream, downstream, lineup, inputs.received,
+      [...upstream, ...downstream].map((edge) => Boolean(release(edge)))]);
+    if (key === neighborhoodKey) return;
+    neighborhoodKey = key;
+    const boxWidth = 148;
+    const boxHeight = 60;
+    const gap = 40;
+    const pad = 4;
+    const height = boxHeight + 2 * pad;
     const mid = height / 2;
-    const width = 3 * boxWidth + 2 * 36;
-    const columns = {upstream: 0, current: boxWidth + 36, downstream: (boxWidth + 36) * 2};
+    const width = lineup.length * boxWidth + (lineup.length - 1) * gap + 2 * pad;
     const container = field('stage-neighborhood');
     container.style.width = `${width}px`;
     container.style.height = `${height}px`;
@@ -536,7 +771,7 @@
     const svg = svgElement('svg', {class: 'flow-edges stage-mini-edges',
       viewBox: `0 0 ${width} ${height}`, 'aria-hidden': 'true'});
     const defs = svgElement('defs');
-    for (const [id, fill] of [['stage-arrow-live', '#126456'], ['stage-arrow-plan', '#86948e']]) {
+    for (const [id, fill] of [['stage-arrow-live', '#246042'], ['stage-arrow-plan', '#78828E']]) {
       const marker = svgElement('marker', {id, markerUnits: 'userSpaceOnUse', markerWidth: 10, markerHeight: 10,
         refX: 9, refY: 5, orient: 'auto'});
       marker.append(svgElement('path', {fill, d: 'M0 0 L10 5 L0 10 Z'}));
@@ -555,22 +790,54 @@
       container.append(button);
     };
 
-    for (const [index, edge] of upstream.entries()) {
-      const y = mid + (index - (upstream.length - 1) / 2) * rowGap;
-      const path = svgElement('path', {d: `M${columns.upstream + boxWidth} ${y} H${columns.current - 18} V${mid} H${columns.current - 2}`,
-        class: `pipeline-edge stage-mini-edge is-neighbor${release(edge) ? ' is-released' : ''}`});
-      svg.append(path);
-      addNode(edge.source, columns.upstream, y, 'upstream');
+    for (const [index, [id, relation]] of lineup.entries()) {
+      const x = pad + index * (boxWidth + gap);
+      if (index) {
+        const edge = relation === 'focus' ? upstreamEdge : downstreamEdge;
+        svg.append(svgElement('path', {d: `M${x - gap} ${mid} H${x - 1}`,
+          class: `pipeline-edge stage-mini-edge${release(edge) ? ' is-released' : ''}`}));
+      }
+      addNode(id, x, mid, relation);
     }
-    for (const [index, edge] of downstream.entries()) {
-      const y = mid + (index - (downstream.length - 1) / 2) * rowGap;
-      const path = svgElement('path', {d: `M${columns.current + boxWidth} ${mid} H${columns.downstream - 18} V${y} H${columns.downstream - 2}`,
-        class: `pipeline-edge stage-mini-edge is-neighbor${release(edge) ? ' is-released' : ''}`});
-      svg.append(path);
-      addNode(edge.target, columns.downstream, y, 'downstream');
+    const reveal = container.querySelector('[data-neighbor="focus"]');
+    const scroll = container.parentElement;
+    if (reveal && scroll.clientWidth) {
+      if (missingSources.length && upstreamEdge) scroll.scrollLeft = 0;
+      else if (reveal.offsetLeft + boxWidth > scroll.clientWidth + scroll.scrollLeft
+          || reveal.offsetLeft < scroll.scrollLeft) {
+        scroll.scrollLeft = reveal.offsetLeft - pad;
+      }
     }
-    addNode(node, columns.current, mid, 'focus');
+    const toggle = field('stage-neighbors-toggle');
+    toggle.hidden = !upstream.length && !downstream.length;
+    toggle.dataset.label = downstream.length > 1 ? `其余 ${downstream.length - 1} 个下游` : '查看关系';
+    if (toggle.getAttribute('aria-expanded') !== 'true') toggle.textContent = toggle.dataset.label;
+    const links = field('stage-neighbor-links');
+    links.replaceChildren();
+    for (const [label, edges, idKey] of [['上游', upstream, 'source'], ['下游', downstream, 'target']]) {
+      if (!edges.length) continue;
+      const group = element('div', '', 'stage-neighbor-group');
+      group.append(element('strong', label), ...[...new Set(edges.map((edge) => edge[idKey]))].map(stageLink));
+      links.append(group);
+    }
   }
+
+  function showNeighborhoodDetails(open) {
+    const toggle = field('stage-neighbors-toggle');
+    toggle.setAttribute('aria-expanded', String(open));
+    toggle.textContent = open ? '收起关系' : toggle.dataset.label || '查看关系';
+    field('stage-neighbor-details').hidden = !open;
+    field('stage-tools-link').hidden = !open;
+  }
+
+  field('stage-neighbors-toggle').onclick = () => showNeighborhoodDetails(field('stage-neighbor-details').hidden);
+  field('stage-tools-link').onclick = () => {
+    showNeighborhoodDetails(false);
+    const target = field('stage-task-tools').hidden
+      ? field('stage-blocked').querySelector('a') : field('stage-tools-heading');
+    target?.focus({preventScroll: true});
+    target?.scrollIntoView({block: 'nearest'});
+  };
 
   function renderInputs(node) {
     const inputs = selectedInputs(node);
@@ -587,7 +854,8 @@
         const select = element('select');
         select.dataset.inputPort = port.id;
         select.setAttribute('aria-label', `${port.title}来源`);
-        select.append(...ready.map((source) => new Option(stageTitle(source), source)));
+        select.append(...ready.map((source) => new Option(
+          `${stageTitle(source)} · ${port.available[source].slice(0, 10)}`, source)));
         select.value = port.selected;
         select.addEventListener('change', () => {
           inputChoices.set(draftKey(), {...inputChoices.get(draftKey()), [port.id]: select.value});
@@ -597,7 +865,7 @@
         row.append(select);
       } else {
         const source = ready[0];
-        const note = source ? `已收到 · ${stageTitle(source)}`
+        const note = source ? `已收到 ${stageTitle(source)} · ${port.available[source].slice(0, 10)}`
           : port.required ? `等待 ${port.sources.map(stageTitle).join(' 或 ') || '可用来源'}` : '可选';
         row.append(element('span', note, 'stage-version-id'));
       }
@@ -658,12 +926,14 @@
   function updateButtons() {
     if (!state || !activeStage || !nodesById.has(selected())) return;
     const resource = pickedResource();
-    const running = nodeStatus(selected()) === 'processing' || tools.querySelector('[data-busy=true]');
+    const status = nodeStatus(selected());
+    const running = status === 'processing' || tools.querySelector('[data-busy=true]');
     const blocked = selectedInputs(selected()).missing.length > 0;
     tools.inert = blocked;
     for (const choice of field('stage-input-ports').querySelectorAll('select')) choice.disabled = busy || Boolean(running);
     field('stage-retry').disabled = busy || Boolean(running) || blocked;
-    field('stage-pass').disabled = busy || Boolean(running) || blocked || !Object.keys(passPayload()).length;
+    field('stage-pass').disabled = busy || Boolean(running) || blocked || status === 'released'
+      || !Object.keys(passPayload()).length;
     field('stage-view-resource').disabled = !resource;
     field('stage-use-lora').hidden = resource?.kind !== 'lora';
     field('stage-use-lora').disabled = busy;
@@ -757,6 +1027,23 @@
     if (definition?.required_output === 'image' && !live?.reference && head(definition.id)?.status !== 'released') {
       slot.append(element('p', '选用一张实际图片后即可通过。', 'hint'));
     }
+    const preview = field('stage-live-preview');
+    const ref = pickedResource() || live?.reference || head(selected())?.references.find(({kind}) =>
+      ['asset', 'artifact', 'scenario', 'prompt', 'source'].includes(kind));
+    const text = definition?.id === 'scenario' && !pickedResource() ? scenario.value : '';
+    field('flow-detail-output').hidden = Boolean(text || ref);
+    const key = JSON.stringify([openProject?.id, selected(), ref?.id, ref?.kind, text]);
+    if (key === previewKey) return;
+    previewKey = key;
+    previewRequests.delete(preview);
+    preview.replaceChildren();
+    preview.hidden = true;
+    if (text) {
+      preview.hidden = false;
+      scenarioPreview(preview, scenarioData(), true);
+    } else if (ref && definition?.id !== 'raw' && ['asset', 'artifact', 'scenario', 'prompt', 'source'].includes(ref.kind)) {
+      previewResource(ref, preview, false);
+    }
   }
 
   function render() {
@@ -767,16 +1054,16 @@
     if (!activeStage) return;
     renderNodeStatus(field('stage-node-state'), node);
     if (!state || !definition) {
-      field('flow-detail-title').textContent = '节点工作台';
+      stageView.dataset.workspaceView = state ? '未找到该节点' : '节点工作台';
+      updateWorkspaceTitle(stageView);
       field('flow-detail-state').textContent = '';
       return;
     }
     field('stage-load-status').hidden = true;
     const newTools = mountPanels(definition);
-    stageView.dataset.workspaceView = definition.title;
+    stageView.dataset.workspaceView = stageTitle(node);
     updateWorkspaceTitle(stageView);
     const item = head(node);
-    field('flow-detail-title').textContent = definition.title;
     field('flow-detail-input').textContent = definition.input;
     field('flow-detail-output').textContent = definition.output;
     renderInputs(node);
@@ -784,8 +1071,12 @@
       if (node === 'scenario') refreshProjectLlmStatus();
       document.dispatchEvent(new CustomEvent('prisma-node-tools', {detail: node}));
     }
-    field('stage-version').hidden = !item;
-    field('stage-version').replaceChildren(...(item ? [renderVersion(item)] : []));
+    field('stage-version-details').hidden = !item;
+    const versionKey = JSON.stringify([draftKey(), item, selectedInputs(node).received]);
+    if (versionKey !== renderedVersionKey) {
+      renderedVersionKey = versionKey;
+      field('stage-version').replaceChildren(...(item ? [renderVersion(item)] : []));
+    }
     field('stage-content').value = draft().content;
     updateActivity();
     renderOutputs();
@@ -811,7 +1102,7 @@
       if (sequence !== requestNumber || scope !== openProject?.id) return;
       state = result;
       mountRoadmap();
-      if (!nodesById.has(selected()) && !activeStage) selectedNode = field('flow-start').hash.slice(7);
+      if (!nodesById.has(selected()) && !activeStage) selectedNode = startNode;
       if (activeStage && !nodesById.has(activeStage)) throw new Error('该节点已不在当前路线图中。');
       catalogKey = '';
       loading.hidden = true;
@@ -841,7 +1132,8 @@
     updateButtons();
     showMessage(decision === 'pass' ? '正在传递节点结果…' : '正在重新开始本节点…');
     try {
-      if (payload.capture_project) await flushProjectWrite();
+      if (payload.capture_project || (decision === 'pass' && node === 'scenario' && !pickedResource()
+          && currentOutput(node)?.reference)) await flushProjectWrite();
       if (project !== openProject?.id) return;
       const response = await request('/api/pipeline/action', payload);
       const result = await response.json();
@@ -857,8 +1149,7 @@
       if (activeStage !== node) return updateMap();
       render();
       if (decision === 'pass') {
-        const targets = outgoing(node).map((edge) => stageTitle(edge.target));
-        showMessage(targets.length ? `已通过，结果已传给${targets.join('、')}。` : '已通过，节点已完成。');
+        showMessage('已通过。');
       } else {
         const retry = field(nodesById.get(node).retry_control);
         if (retry && tools.contains(retry) && !retry.disabled) {
@@ -888,7 +1179,7 @@
     updateButtons();
     updateNodeStatuses();
   });
-  field('stage-resource').addEventListener('change', () => { updateButtons(); updateNodeStatuses(); });
+  field('stage-resource').addEventListener('change', () => { updateButtons(); updateNodeStatuses(); renderOutputs(); });
   field('stage-resource-query').addEventListener('input', () => {
     clearTimeout(searchTimer);
     searchTimer = setTimeout(loadResources, 250);
@@ -917,6 +1208,11 @@
       event.preventDefault();
       goWorkspace(target.id);
     }
+  });
+  field('stage-neighbor-details').addEventListener('keydown', (event) => {
+    if (event.key !== 'Escape') return;
+    showNeighborhoodDetails(false);
+    field('stage-neighbors-toggle').focus();
   });
   tools.addEventListener('input', () => { updateButtons(); updateNodeStatuses(); renderOutputs(); });
   tools.addEventListener('change', updateButtons);
@@ -958,13 +1254,17 @@
     activeStage = detail;
     selectedNode = detail;
     if (state && !nodesById.has(detail)) {
-      field('flow-detail-title').textContent = '未找到该节点';
+      stageView.dataset.workspaceView = '未找到该节点';
+      updateWorkspaceTitle(stageView);
       field('stage-controls').hidden = true;
       field('stage-load-status').hidden = false;
       field('stage-load-status').textContent = '该节点已不在当前路线图中。';
       return;
     }
     if (changed) {
+      showNeighborhoodDetails(false);
+      field('stage-version-details').open = false;
+      if (detail === 'scenario') delete field('scenario-tool-parameters').dataset.review;
       field('stage-resource-query').value = '';
       field('stage-compose').open = !nodesById.get(detail)?.panels?.length;
       showMessage('');
@@ -988,6 +1288,7 @@
     clearTimeout(statusRefreshTimer);
     ++approvedRequest;
     approvedItems = [];
+    approvedView.removeAttribute('data-detail');
     approvedQuery.value = '';
     approvedFilter.replaceChildren(new Option('全部节点', ''));
     approvedList.replaceChildren();
@@ -1004,6 +1305,11 @@
     field('stage-resource-query').value = '';
     hoveredNode = '';
     focusedNode = '';
+    selectedNode = startNode;
+    mapProject = openProject?.id;
+    const previousView = mapViews.get(mapProject);
+    setMapZoom(previousView?.zoomIndex ?? 2);
+    locateOnEntry = !previousView;
     showMessage('');
     render();
     refresh();
@@ -1013,6 +1319,16 @@
     const onRoadmap = ['projects', 'pipeline-stage'].includes(event.detail);
     if (onRoadmap && !showingRoadmap && openProject && state) refresh();
     showingRoadmap = onRoadmap;
+    if (event.detail === 'projects') {
+      const previousView = mapViews.get(mapProject);
+      if (previousView) viewport.scrollTo(previousView.left, previousView.top);
+      else locateStart();
+    }
+  });
+  viewport.addEventListener('scroll', () => {
+    if (mapProject && !field('projects').hidden && !locateOnEntry) {
+      mapViews.set(mapProject, {left: viewport.scrollLeft, top: viewport.scrollTop, zoomIndex});
+    }
   });
   window.addEventListener('focus', () => {
     if (showingRoadmap && openProject) queueStatusRefresh();

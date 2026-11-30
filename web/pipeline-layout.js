@@ -1,7 +1,7 @@
 function layoutRoadmap({nodes, edges}) {
   const nodeWidth = 152;
-  const nodeHeight = 58;
-  const rowGap = 34;
+  const nodeHeight = 60;
+  const rowGap = 20;
   const separation = nodeHeight + rowGap;
   const margin = 18;
   const byId = new Map(nodes.map(({id}, order) => [id, {
@@ -118,7 +118,7 @@ function layoutRoadmap({nodes, edges}) {
     gapLeft[column] = width;
     const occupied = gaps[column] * 9 + 24;
     width += column === 0 || column === columns.length
-      ? gaps[column] ? occupied : 0 : Math.max(occupied, 52);
+      ? gaps[column] ? occupied : 0 : Math.max(occupied, 44);
     if (column < columns.length) {
       columnLeft[column] = width;
       width += nodeWidth;

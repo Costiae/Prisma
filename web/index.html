@@ -49,32 +49,38 @@
   <div class="workspace">
     <header class="app-titlebar">
       <a class="brand" href="#projects"><span class="brand-mark"><svg class="ui-icon" aria-hidden="true" focusable="false"><use href="#icon-prisma"></use></svg></span>Prisma</a>
-      <a class="scope-block" href="#projects" id="project-scope" hidden>
-        <svg class="ui-icon" aria-hidden="true" focusable="false"><use href="#icon-folder"></use></svg><strong id="project-current">未打开项目</strong>
-      </a>
-      <a class="titlebar-help" href="/docs/resource-library.md" target="_blank" rel="noopener"><svg class="ui-icon" aria-hidden="true" focusable="false"><use href="#icon-help"></use></svg><span>使用说明</span></a>
+      <nav class="workspace-path" aria-label="当前位置">
+        <a class="path-library" href="#project-manager">项目库</a>
+        <a class="scope-block" href="#projects" id="project-scope" hidden><strong id="project-current"></strong></a>
+        <span id="workspace-path-page"></span>
+      </nav>
+      <div id="project-save-feedback" class="project-save-feedback" hidden>
+        <span id="project-write-state" class="project-write-state" role="status"></span>
+        <button id="project-write" class="text-button" type="button" hidden disabled>立即保存</button>
+        <details id="project-save-error" hidden><summary>失败原因</summary><p id="project-save-error-detail"></p></details>
+      </div>
+      <button id="project-nav-toggle" class="nav-toggle" type="button" aria-expanded="false" aria-controls="workspace-sidebar" aria-label="展开导航">☰</button>
     </header>
-    <aside class="workspace-sidebar" aria-label="工作区导航">
+    <aside id="workspace-sidebar" class="workspace-sidebar" aria-label="工作区导航">
       <nav class="workspace-nav" aria-label="工作区">
         <div class="nav-group nav-primary">
           <a id="nav-project-library" href="#project-manager"><svg class="ui-icon" aria-hidden="true" focusable="false"><use href="#icon-library"></use></svg><span>项目库</span></a>
-          <a id="nav-api-providers" href="#api-providers"><svg class="ui-icon" aria-hidden="true" focusable="false"><use href="#icon-settings"></use></svg><span>API Provider</span></a>
+          <a id="nav-api-providers" href="#api-providers"><svg class="ui-icon" aria-hidden="true" focusable="false"><use href="#icon-settings"></use></svg><span>模型服务商</span></a>
           <a href="#plugin-manager"><svg class="ui-icon" aria-hidden="true" focusable="false"><use href="#icon-layers"></use></svg><span>插件管理</span></a>
-          <button id="project-nav-toggle" class="nav-toggle" type="button" aria-expanded="false" aria-controls="project-nav">项目导航</button>
         </div>
-        <div id="project-nav" class="project-nav">
-          <a href="#script-ide-workspace"><svg class="ui-icon" aria-hidden="true" focusable="false"><use href="#icon-code"></use></svg><span>脚本 IDE</span></a>
+        <div id="project-nav" class="project-nav" hidden>
           <div id="route-nav" class="nav-branch">
             <div class="nav-branch-heading">
               <a id="nav-roadmap" href="#projects"><svg class="ui-icon" aria-hidden="true" focusable="false"><use href="#icon-route"></use></svg><span>路线图</span></a>
-              <button id="route-nav-toggle" class="nav-branch-toggle" type="button" aria-label="折叠路线图节点" aria-expanded="true" aria-controls="route-nav-children"><svg viewBox="0 0 24 24" class="ui-icon" aria-hidden="true" focusable="false"><path d="m6 9 6 6 6-6"/></svg></button>
+              <button id="route-nav-toggle" class="nav-branch-toggle" type="button" aria-label="展开路线图节点" aria-expanded="false" aria-controls="route-nav-children"><svg viewBox="0 0 24 24" class="ui-icon" aria-hidden="true" focusable="false"><path d="m6 9 6 6 6-6"/></svg></button>
             </div>
-            <div id="route-nav-children" class="nav-group route-nav-children" role="group" aria-labelledby="nav-roadmap">
+            <div id="route-nav-children" class="nav-group route-nav-children" role="group" aria-labelledby="nav-roadmap" hidden>
               <!-- PRISMA_ROADMAP_LINKS -->
             </div>
           </div>
           <a href="#approved-assets"><svg class="ui-icon" aria-hidden="true" focusable="false"><use href="#icon-write"></use></svg><span>已通过资产</span></a>
-          <a href="#project-config"><svg class="ui-icon" aria-hidden="true" focusable="false"><use href="#icon-settings"></use></svg><span>项目配置</span></a>
+          <a href="#script-ide-workspace"><svg class="ui-icon" aria-hidden="true" focusable="false"><use href="#icon-code"></use></svg><span>脚本 IDE</span></a>
+          <a href="#project-config"><svg class="ui-icon" aria-hidden="true" focusable="false"><use href="#icon-settings"></use></svg><span>项目设置</span></a>
         </div>
       </nav>
     </aside>
@@ -93,25 +99,27 @@
       </div>
       <header class="workspace-toolbar">
         <div class="workspace-heading">
-          <h1 id="workspace-title">项目库</h1>
+          <h1 id="workspace-title" tabindex="-1"><span id="workspace-title-text">项目库</span><span id="stage-node-state" class="stage-status" hidden></span></h1>
           <div class="studio-actions workspace-actions">
             <a id="workspace-map-link" class="toolbar-link" href="#pipeline" hidden><svg class="ui-icon" aria-hidden="true" focusable="false"><use href="#icon-route"></use></svg><span>路线图</span></a>
-            <span id="project-write-state" class="project-write-state" aria-live="polite"></span>
-            <button id="project-write" type="button" hidden disabled><svg class="ui-icon" aria-hidden="true" focusable="false"><use href="#icon-write"></use></svg><span>写入</span></button>
-            <button id="project-undo" type="button" hidden disabled><svg class="ui-icon" aria-hidden="true" focusable="false"><use href="#icon-undo"></use></svg><span>撤回</span></button>
-            <button id="project-history-open" type="button" hidden><svg class="ui-icon" aria-hidden="true" focusable="false"><use href="#icon-history"></use></svg><span>历史记录</span></button>
+            <a id="workspace-stage-back" class="toolbar-link" href="#projects" hidden>返回路线图</a>
+            <button id="project-undo" class="text-button" type="button" hidden disabled>撤回</button>
+            <button id="project-history-open" class="text-button" type="button" hidden>历史记录</button>
           </div>
         </div>
       </header>
       <div id="workspace-content" class="workspace-content">
-      <section id="projects" class="workspace-view" data-workspace-view="项目总览" hidden>
-        <section id="pipeline" class="pipeline panel" aria-labelledby="pipeline-title">
+      <section id="projects" class="workspace-view" data-workspace-view="制作路线图" hidden>
+        <section id="pipeline" class="pipeline" aria-labelledby="workspace-title">
           <div class="pipeline-heading">
-            <div>
-              <h2 id="pipeline-title">项目制作路线图</h2>
-              <p>打开任一节点查看直接上下游。通过后，当前结果会传给所有直接下游。</p>
+            <button id="flow-list-toggle" class="text-button" aria-expanded="false" aria-controls="flow-list" type="button">节点列表</button>
+            <button id="flow-locate" class="text-button" type="button">定位当前节点</button>
+            <div class="flow-zoom" role="group" aria-label="画布缩放">
+              <button id="flow-zoom-out" type="button" class="text-button" aria-label="缩小画布">−</button>
+              <output id="flow-zoom-level" aria-label="画布比例">100%</output>
+              <button id="flow-zoom-in" type="button" class="text-button" aria-label="放大画布">+</button>
             </div>
-            <a id="flow-start" class="section-link" href="#pipeline-stage" hidden>查看起点</a>
+            <a id="flow-start" class="section-link primary" href="#pipeline-stage" hidden>录入原文</a>
           </div>
 
           <div class="flow-workbench">
@@ -120,8 +128,8 @@
             <div class="flow-graph">
               <svg class="flow-edges" aria-hidden="true">
                 <defs>
-                  <marker id="flow-arrow-live" markerUnits="userSpaceOnUse" markerWidth="10" markerHeight="10" refX="9" refY="5" orient="auto"><path fill="#126456" d="M0 0 L10 5 L0 10 Z" /></marker>
-                  <marker id="flow-arrow-plan" markerUnits="userSpaceOnUse" markerWidth="10" markerHeight="10" refX="9" refY="5" orient="auto"><path fill="#86948e" d="M0 0 L10 5 L0 10 Z" /></marker>
+                  <marker id="flow-arrow-live" markerUnits="userSpaceOnUse" markerWidth="10" markerHeight="10" refX="9" refY="5" orient="auto"><path fill="#246042" d="M0 0 L10 5 L0 10 Z" /></marker>
+                  <marker id="flow-arrow-plan" markerUnits="userSpaceOnUse" markerWidth="10" markerHeight="10" refX="9" refY="5" orient="auto"><path fill="#78828E" d="M0 0 L10 5 L0 10 Z" /></marker>
                 </defs>
               </svg>
 
@@ -136,59 +144,64 @@
               <span class="legend-upstream">直接上游</span><span class="legend-downstream">直接下游</span>
               <span id="flow-neighborhood-both" class="legend-both" hidden>双向依赖</span>
             </div>
-            <small class="flow-pan-hint">按住鼠标左键拖动画布</small>
+            <small class="flow-pan-hint">滑动或拖动画布</small>
           </div>
           </div>
           </div>
 
-          <details class="flow-ledger">
-            <summary>产物与分支状态（展开查看）</summary>
+          <div class="flow-ledger" id="flow-list" hidden>
           <div class="flow-table-wrap" tabindex="0" aria-label="制作分支的来源、节点产物和下游去向">
             <table class="pipeline-table">
               <thead><tr><th scope="col">支线 / 节点</th><th scope="col">直接上游</th><th scope="col">本节点产物</th><th scope="col">直接下游</th></tr></thead>
               <tbody id="flow-ledger-body"></tbody>
             </table>
           </div>
-          </details>
+          </div>
 
           <div class="active-route" aria-label="工作区快捷入口" hidden>
-            <div class="active-route-heading"><strong>常用工作区</strong></div>
+            <div class="active-route-heading"><strong>可继续制作</strong></div>
             <div class="active-route-steps" id="flow-shortcuts"></div>
           </div>
 
         </section>
       </section>
-      <section id="pipeline-stage" class="workspace-view node-workspace" data-workspace-view="节点工作台" hidden tabindex="-1" aria-labelledby="flow-detail-title">
-        <header class="node-heading panel">
-          <div>
-            <h2><span id="flow-detail-title">节点工作台</span><b id="stage-node-state" class="stage-status"></b></h2>
-            <p class="stage-workspace-state" id="flow-detail-state"></p>
-          </div>
-          <a class="toolbar-link" href="#projects">返回路线图</a>
-        </header>
+      <section id="pipeline-stage" class="workspace-view node-workspace" data-workspace-view="节点工作台" hidden aria-labelledby="workspace-title">
         <p id="stage-load-status" class="hint" role="status">正在读取节点…</p>
         <div id="stage-controls" class="node-workspace-content" hidden>
           <section class="node-context panel" aria-label="节点直接上下游">
             <div class="node-flow-copy">
               <h3>直接上下游</h3>
-              <p id="flow-detail-input" class="hint"></p>
-              <ul id="stage-input-ports" class="stage-input-ports" aria-label="输入口" hidden></ul>
+              <div class="node-relation-actions">
+                <button id="stage-neighbors-toggle" type="button" class="text-button" aria-expanded="false" aria-controls="stage-neighbor-details" hidden></button>
+                <button id="stage-tools-link" type="button" class="text-button" hidden>回到当前任务</button>
+              </div>
             </div>
             <div class="node-neighborhood-scroll flow-graph-scroll" role="region" aria-label="此节点的直接上下游">
-              <div id="stage-neighborhood" class="stage-neighborhood flow-graph has-neighborhood" role="group"></div>
+              <div id="stage-neighborhood" class="stage-neighborhood flow-graph" role="group"></div>
+            </div>
+            <div id="stage-neighbor-details" hidden>
+              <p id="flow-detail-input" class="hint"></p>
+              <ul id="stage-input-ports" class="stage-input-ports" aria-label="输入口" hidden></ul>
+              <div id="stage-neighbor-links" class="stage-table-links" aria-label="全部直接上下游"></div>
             </div>
           </section>
-          <section class="node-tools" aria-label="节点工具和参数">
-            <h3 class="node-section-title">工具与参数</h3>
+          <div id="stage-blocked" class="node-blocked" hidden></div>
+          <div class="node-task">
+          <section class="node-tools" id="stage-task-tools" aria-label="节点工具和参数">
+            <h3 class="node-section-title" tabindex="-1" id="stage-tools-heading">工具与参数</h3>
+            <p id="flow-detail-state" class="hint"></p>
             <div id="stage-tools" class="node-tool-panels"></div>
             <p id="stage-manual" class="panel" hidden>此节点使用手动制作。可以在成果区填写内容或选用已有产物。</p>
           </section>
-          <section class="panel node-output" aria-labelledby="stage-output-heading">
+          <section class="node-output" id="stage-task-output" aria-labelledby="stage-output-heading">
             <h3 id="stage-output-heading">本节点成果</h3>
             <p id="flow-detail-output" class="hint"></p>
-            <p id="stage-next-step" class="hint"></p>
-            <div id="stage-version" class="stage-version" hidden></div>
             <div id="stage-updated-output"></div>
+            <div id="stage-live-preview" hidden></div>
+            <details id="stage-version-details" hidden>
+              <summary>查看版本与来源</summary>
+              <div id="stage-version" class="stage-version"></div>
+            </details>
             <div id="stage-resource-preview" class="stage-version" hidden></div>
             <details id="stage-compose" class="stage-compose">
               <summary>选用已有产物或补充成果</summary>
@@ -204,7 +217,13 @@
               </div>
             </details>
           </section>
+          </div>
           <footer class="node-actionbar">
+            <div class="node-action-guidance">
+              <p id="stage-next-step" class="hint"></p>
+              <p id="stage-retry-hint" class="hint"></p>
+              <div id="stage-delivery-links" class="stage-table-links"></div>
+            </div>
             <p id="stage-message" class="hint" role="status" hidden></p>
             <div class="studio-actions node-actions" aria-label="节点操作">
               <button id="stage-retry" type="button">重试</button>
@@ -216,16 +235,17 @@
       <section id="project-manager" class="workspace-view" data-workspace-view="项目库" aria-label="项目管理" hidden>
         <p id="project-navigation-hint" class="project-navigation-hint" role="status" hidden></p>
         <div class="project-panel-heading">
-          <div class="project-library-title"><h2 id="project-library-title">全部项目</h2><span id="project-count" class="project-count">读取中</span></div>
+          <div class="project-library-title"><span id="project-count" class="project-count">读取中</span></div>
           <div class="studio-actions">
             <button id="project-trash-toggle" type="button" aria-pressed="false">回收站</button>
-            <button id="project-create-open" class="primary" type="button"><svg class="ui-icon" aria-hidden="true" focusable="false"><use href="#icon-add"></use></svg>新建项目</button>
+            <button id="project-create-open" class="primary" type="button" hidden><svg class="ui-icon" aria-hidden="true" focusable="false"><use href="#icon-add"></use></svg>新建项目</button>
           </div>
         </div>
         <div id="project-empty" class="project-empty">
           <span class="project-empty-icon"><svg class="ui-icon" aria-hidden="true" focusable="false"><use href="#icon-library"></use></svg></span>
           <strong id="project-empty-title" aria-live="polite">正在读取项目…</strong>
           <p id="project-empty-detail" hidden>新建空白项目，或导入 TXT、Markdown 开始制作。</p>
+          <button id="project-create-empty" class="primary" type="button" hidden>新建项目</button>
         </div>
         <div id="project-list" class="project-grid" aria-label="已保存项目" hidden></div>
         <div id="project-pages" class="studio-actions" aria-label="项目分页" hidden>
@@ -249,7 +269,7 @@
           </section>
         </dialog>
       </section>
-      <section id="project-config" class="workspace-view" data-project-view data-workspace-view="项目配置" hidden>
+      <section id="project-config" class="workspace-view" data-project-view data-workspace-view="项目设置" hidden>
         <nav class="config-nav" aria-label="项目配置分组">
           <div class="config-nav-group" role="group" aria-label="项目默认值">
             <span class="config-nav-label">项目默认值</span>
@@ -285,32 +305,42 @@
           </section>
           <section class="panel project-config-wide" id="settings-llm">
             <h2><svg class="ui-icon" aria-hidden="true" focusable="false"><use href="#icon-message"></use></svg>文本模型 · 项目默认值</h2>
-            <p class="hint">这是项目的文本模型默认配置。所有 LLM 调用默认继承此处设置；只有启用任务级 Override 才会单独使用另一套配置。Provider 档案和凭据在工作区的「API Provider」管理。</p>
+            <p class="hint">项目任务默认继承这里的文本设置。服务商、凭据和工作区默认模型可在<a href="#api-providers">模型服务商</a>中管理。</p>
             <div class="studio-grid project-config-fields">
-              <label>处理方式<select id="config-llm-mode"><option value="rules">规则解析（本地）</option><option value="openai-compatible">调用 API 模型</option></select></label>
+              <label class="studio-wide">执行方式<select id="config-llm-mode"><option value="rules">规则解析（本地）</option><option value="openai-compatible">调用 API 模型</option></select></label>
+              <div id="config-llm-api-fields" class="studio-wide studio-grid" hidden>
+              <p id="config-llm-model-label" class="hint studio-wide"></p>
               <label>Temperature<input id="config-llm-temperature" type="number" min="0" max="2" step="0.05" value="0.2"></label>
               <label>最大输出 Token<input id="config-llm-tokens" type="number" min="128" max="32768" step="128" value="4096"></label>
               <label>请求超时（秒）<input id="config-llm-timeout" type="number" min="30" max="600" step="10" value="180"></label>
+              <details class="studio-wide"><summary>高级设置</summary>
+              <label class="studio-field">系统提示词<textarea id="config-llm-system" maxlength="6000">Convert the supplied novel text into Prisma Scenario JSON version 1. Return only one JSON object with version and chapters. Each chapter has id, title, scenes; each scene has id and lines; each line has text, speaker (string or null), and source {"kind":"raw","line":N} when traceable to an input line. Preserve the original language, wording, chapter and scene order. Do not summarize, rewrite, invent, omit, or merge distinct utterances. Use the supplied speaker map for quoted dialogue; use speaker "？" for unmapped quoted dialogue and null for narration. Keep valid sequential chapter IDs and scene IDs such as 1 and 1:1. Optional line fields are viewpoint and direction. Do not output Markdown fences.</textarea></label></details>
+              </div>
             </div>
-            <label class="studio-field project-config-wide-field">系统提示词<textarea id="config-llm-system" maxlength="6000">Convert the supplied novel text into Prisma Scenario JSON version 1. Return only one JSON object with version and chapters. Each chapter has id, title, scenes; each scene has id and lines; each line has text, speaker (string or null), and source {"kind":"raw","line":N} when traceable to an input line. Preserve the original language, wording, chapter and scene order. Do not summarize, rewrite, invent, omit, or merge distinct utterances. Use the supplied speaker map for quoted dialogue; use speaker "？" for unmapped quoted dialogue and null for narration. Keep valid sequential chapter IDs and scene IDs such as 1 and 1:1. Optional line fields are viewpoint and direction. Do not output Markdown fences.</textarea></label>
             <details id="config-llm-scenario-override" class="llm-override">
-              <summary>Scenario 生成 · Override</summary>
+              <summary>剧本生成 · <span id="config-llm-scenario-summary">继承项目文本设置</span></summary>
               <p class="hint">关闭时实时继承上方的项目全局 LLM。启用后，Scenario 生成独立使用下方设置。</p>
-              <label class="llm-override-toggle"><input id="config-llm-scenario-enabled" type="checkbox">为 Scenario 单独 Override 项目全局 LLM</label>
+              <label class="llm-override-toggle"><input id="config-llm-scenario-enabled" type="checkbox">为剧本生成单独设置文本模型</label>
               <div id="config-llm-scenario-fields" class="studio-grid project-config-fields llm-override-fields" hidden>
-                <label>处理方式<select id="config-llm-scenario-mode"><option value="rules">规则解析（本地）</option><option value="openai-compatible">调用 API 模型</option></select></label>
+                <label class="studio-wide">执行方式<select id="config-llm-scenario-mode"><option value="rules">规则解析（本地）</option><option value="openai-compatible">调用 API 模型</option></select></label>
+                <div id="config-llm-scenario-api-fields" class="studio-wide studio-grid" hidden>
+                <p id="config-llm-scenario-model-label" class="hint studio-wide"></p>
                 <label>Temperature<input id="config-llm-scenario-temperature" type="number" min="0" max="2" step="0.05"></label>
                 <label>最大输出 Token<input id="config-llm-scenario-tokens" type="number" min="128" max="32768" step="128"></label>
                 <label>请求超时（秒）<input id="config-llm-scenario-timeout" type="number" min="30" max="600" step="10"></label>
-                <label class="studio-field project-config-wide-field">系统提示词<textarea id="config-llm-scenario-system" maxlength="6000"></textarea></label>
+                <details class="studio-wide"><summary>高级设置</summary>
+                <label class="studio-field">系统提示词<textarea id="config-llm-scenario-system" maxlength="6000"></textarea></label></details>
+                </div>
               </div>
             </details>
           </section>
           <section class="panel project-config-wide" id="settings-generation">
-            <h2><svg class="ui-icon" aria-hidden="true" focusable="false"><use href="#icon-image"></use></svg>图像模型与生成默认值</h2>
+            <h2><svg class="ui-icon" aria-hidden="true" focusable="false"><use href="#icon-image"></use></svg>图像生成 · 项目默认</h2>
             <p class="hint">保存项目的图像参数。使用 Provider 时读取工作区的全局默认图像模型。</p>
             <div class="studio-grid project-config-fields">
-              <label>默认执行方式<select id="config-image-mode"><option value="local">本地模型</option><option value="online">Provider</option></select></label>
+              <label class="studio-wide">默认执行方式<select id="config-image-mode"><option value="local">本地模型</option><option value="online">在线服务商</option></select></label>
+              <label>候选张数<input id="config-image-count" type="number" min="1" max="4" value="1"></label>
+              <div id="config-image-local-fields" class="studio-grid studio-wide">
               <label>本地底模<select id="config-image-base"><option value="">自动选择已安装底模</option><option value="sd1">Anything V3 · SD 1.x</option><option value="sdxl">Animagine XL 4.0</option><option value="anima">Anima Base</option></select></label>
               <label>默认 LoRA<select id="config-image-lora"><option value="">底模</option></select></label>
               <label>对照 LoRA<select id="config-image-compare"><option value="none">关闭对照</option><option value="">底模</option></select></label>
@@ -320,14 +350,17 @@
               <label>采样步数<input id="config-image-steps" type="number" min="1" max="60" value="20"></label>
               <label>CFG<input id="config-image-cfg" type="number" min="1" max="15" step="0.1" value="6.5"></label>
               <label>默认 Seed<input id="config-image-seed" type="number" min="0" max="2147483644" placeholder="留空则随机"></label>
-              <label>候选张数<input id="config-image-count" type="number" min="1" max="4" value="1"></label>
+                <label class="studio-field project-config-wide-field">默认负面提示词<textarea id="config-image-negative" maxlength="4000">worst quality, low quality, score_1, score_2, score_3, blurry, jpeg artifacts, chromatic aberration, bad anatomy, extra limbs, text, watermark</textarea></label>
+              </div>
+              <div id="config-image-online-fields" class="studio-grid studio-wide" hidden>
+                <p id="config-image-model-label" class="hint studio-wide"></p>
               <label>在线尺寸<select id="config-image-online-size"><option value="1024x1536">1024 × 1536 · 竖图</option><option value="1536x1024">1536 × 1024 · 横图</option><option value="1024x1024">1024 × 1024 · 方图</option></select></label>
               <label>在线质量<select id="config-image-quality"><option value="low">低</option><option value="medium">中</option><option value="high">高</option></select></label>
+              </div>
             </div>
-            <label class="studio-field project-config-wide-field">默认负面提示词<textarea id="config-image-negative" maxlength="4000">worst quality, low quality, score_1, score_2, score_3, blurry, jpeg artifacts, chromatic aberration, bad anatomy, extra limbs, text, watermark</textarea></label>
           </section>
           <section class="panel project-config-wide" id="settings-training">
-            <h2><svg class="ui-icon" aria-hidden="true" focusable="false"><use href="#icon-layers"></use></svg>训练底模与 LoRA 默认值</h2>
+            <h2><svg class="ui-icon" aria-hidden="true" focusable="false"><use href="#icon-layers"></use></svg>训练底模与 LoRA · 项目默认</h2>
             <div class="studio-grid project-config-fields">
               <label>训练底模<select id="config-train-base"><option value="">自动选择已安装底模</option><option value="sd1">Anything V3 · SD 1.x</option><option value="sdxl">Animagine XL 4.0 · SDXL</option><option value="iris3b">Iris-3B</option><option value="anima">Anima Base</option></select></label>
               <label>默认数据集<select id="config-train-dataset"><option value="">每次手动选择</option></select></label>
@@ -365,7 +398,7 @@
           <ul id="plugin-list" class="plugin-list"></ul>
         </section>
       </section>
-      <section id="api-providers" class="workspace-view" data-workspace-view="API Provider" hidden>
+      <section id="api-providers" class="workspace-view" data-workspace-view="模型服务商" hidden>
         <div class="work-grid project-config-grid">
           <section class="panel" id="settings-api" aria-labelledby="provider-list-title">
             <p id="api-provider-message" class="hint" role="status">正在读取 Provider…</p>
@@ -378,7 +411,8 @@
                 <div id="api-provider-list" class="api-provider-list" role="group" aria-label="选择服务商"></div>
                 <a class="provider-defaults-link" href="#api-defaults">全局默认模型</a>
               </aside>
-              <div id="api-provider-workspace" class="provider-workspace" hidden>
+              <div id="api-provider-workspace" class="provider-workspace" tabindex="-1" hidden>
+                <button id="api-provider-back" class="text-button provider-back" type="button">返回服务商列表</button>
                 <header class="provider-connection">
                   <div class="provider-panel-header">
                     <div><h2 id="api-provider-active-name"></h2><p id="api-provider-active-url" class="provider-address"></p></div>
@@ -393,7 +427,7 @@
                   <div class="provider-panel-header">
                     <div><h3 id="api-model-list-title">模型目录</h3><p id="api-model-count" class="hint"></p></div>
                     <div class="provider-connection-actions">
-                      <button id="api-provider-fetch" class="primary" type="button">Fetch Models</button>
+                      <button id="api-provider-fetch" class="primary" type="button">获取模型列表</button>
                       <button id="api-model-add" type="button">手动添加</button>
                     </div>
                   </div>
@@ -412,7 +446,7 @@
             </div>
             <dialog id="api-provider-dialog" class="api-provider-dialog" aria-labelledby="api-provider-title">
               <form id="api-provider-form" method="dialog">
-                <h3 id="api-provider-title">添加 API Provider</h3>
+                <h3 id="api-provider-title">添加服务商</h3>
                 <label>名称<input id="api-provider-name" maxlength="100" required placeholder="例如：本地 vLLM"></label>
                 <label>API 格式<select id="api-provider-protocol"><option value="openai">OpenAI 兼容</option><option value="anthropic">Anthropic 兼容</option></select></label>
                 <label>API 地址<input id="api-provider-url" type="url" maxlength="512" required placeholder="https://api.example.com/v1"></label>
@@ -425,7 +459,7 @@
             </dialog>
             <dialog id="api-model-dialog" class="api-provider-dialog" aria-labelledby="api-model-title">
               <form id="api-model-form" method="dialog">
-                <h3 id="api-model-title">手动声明模型</h3>
+                <h3 id="api-model-title">手动添加模型</h3>
                 <p id="api-model-provider" class="hint"></p>
                 <label>模型 ID<input id="api-model-id" maxlength="160" required placeholder="由 API 服务商提供"></label>
                 <label>显示名称（可选）<input id="api-model-name" maxlength="160"></label>
@@ -449,7 +483,7 @@
             </dialog>
           </section>
           <section class="panel" id="api-defaults" aria-labelledby="api-defaults-title">
-            <h2 id="api-defaults-title">全局默认模型</h2>
+            <h2 id="api-defaults-title">默认模型 · 工作区</h2>
             <p class="hint">节点选择 Provider 后，自动使用这里对应的模型。</p>
             <form id="api-defaults-form">
               <div class="studio-grid provider-defaults-grid">
@@ -463,7 +497,8 @@
         </div>
       </section>
       <section id="script-editor" class="workspace-view" data-project-view data-workspace-view="剧本与 Scenario" hidden>
-        <div class="work-grid script-sources"><section id="scenario-panel" class="panel" aria-labelledby="scenario-title">
+        <div class="work-grid script-sources"><details id="scenario-panel" class="panel" open>
+        <summary>导入或下载剧本</summary>
         <div class="panel-head">
           <h2 id="scenario-title"><svg class="ui-icon" aria-hidden="true" focusable="false"><use href="#icon-document"></use></svg>剧本文件</h2>
           <label class="file-button">导入剧本<input id="scenario-file" type="file" accept=".json,.md,.txt,application/json,text/plain" aria-label="导入 Scenario"></label>
@@ -475,7 +510,7 @@
           <span id="scene-summary">等待剧本</span>
           <button id="anchor-scenario" type="button" title="按当前编号转换旧演出绑定">固定演出位置</button>
         </div>
-      </section>
+      </details>
 <details id="raw-panel" class="panel" aria-labelledby="raw-title">
         <summary>原文与导入</summary>
         <div class="panel-head">
@@ -487,20 +522,10 @@
         <textarea aria-label="原文" id="raw" spellcheck="false" placeholder="粘贴小说文本，或导入 UTF-8 文件。"></textarea>
         <p class="hint raw-append-hint">追加会保留已有原文并自动写入历史；已有 Scenario 不会自动改变。</p>
         <div id="scenario-draft-controls">
-        <section class="generation-request-log" aria-labelledby="production-batch-title">
-          <h3 id="production-batch-title">按章制作</h3>
-          <p id="production-batch-summary" class="hint" role="status">读取原文章节…</p>
-          <div class="studio-grid">
-            <label>起始章节<select id="production-batch-start"></select></label>
-            <label>章数<input id="production-batch-count" type="number" min="1" max="12" value="1"></label>
-          </div>
-          <div class="studio-actions">
-            <button id="production-batch-run" class="primary" type="button">生成制作稿</button>
-            <button id="production-batch-open" type="button" hidden>登记并在 IDE 打开</button>
-            <a href="#script-ide-workspace">打开脚本 IDE</a>
-          </div>
-        </section>
-        <label class="studio-field">执行方式<select id="scenario-run-mode"><option value="rules">本地规则解析</option><option value="openai-compatible">Provider</option></select></label>
+        <p id="scenario-run-scope" class="field-scope"></p>
+        <p id="scenario-effective-model" class="hint"></p>
+        <details id="scenario-tool-parameters" open><summary>生成参数</summary>
+        <label class="studio-field">执行方式<select id="scenario-run-mode"><option value="rules">本地规则解析</option><option value="openai-compatible">在线服务商</option></select></label>
         <fieldset id="scenario-run-parameters" class="studio-grid" hidden disabled>
           <legend class="sr-only">当前试跑参数</legend>
           <label class="studio-wide">模型<select id="scenario-run-model"><option value="">工作区默认</option></select></label>
@@ -510,10 +535,29 @@
           <label class="studio-wide">系统提示词<textarea id="scenario-run-system" maxlength="6000"></textarea></label>
         </fieldset>
         <div class="panel-foot">
-          <label for="heading">起始章节</label>
-          <input id="heading" type="text" placeholder="# 序章（可选）">
-          <button id="draft" class="primary" type="button"><svg class="ui-icon" aria-hidden="true" focusable="false"><use href="#icon-spark"></use></svg>生成 Scenario</button>
+          <button id="draft" class="primary" type="button"><svg class="ui-icon" aria-hidden="true" focusable="false"><use href="#icon-spark"></use></svg>生成剧本</button>
         </div>
+        <details class="generation-request-log">
+          <summary>按章制作</summary>
+          <p id="production-batch-summary" class="hint" role="status">读取原文章节…</p>
+          <div class="studio-grid">
+            <label>起始章节<select id="production-batch-start"></select></label>
+            <label>章数<input id="production-batch-count" type="number" min="1" max="12" value="1"></label>
+          </div>
+          <div class="studio-actions">
+            <button id="production-batch-run" type="button">生成制作稿</button>
+            <button id="production-batch-open" type="button" hidden>登记并在 IDE 打开</button>
+            <a href="#script-ide-workspace">打开脚本 IDE</a>
+          </div>
+        </details>
+        <details>
+          <summary>起始章节与说话人映射</summary>
+          <label class="studio-field">起始章节（可选）<input id="heading" type="text" placeholder="# 序章"></label>
+          <label for="speakers">按原文行号填写 JSON，未指定的对白标为「？：」。</label>
+          <textarea id="speakers" class="code compact" spellcheck="false" placeholder='{"6": "林岚", "7": "周明"}'></textarea>
+        </details>
+        </details>
+        <details id="scenario-log-disclosure"><summary>生成日志</summary>
         <section id="scenario-request-log" class="generation-request-log" aria-label="Scenario 生成日志">
           <div><strong>生成日志</strong><span role="status">暂无运行记录</span></div>
           <label class="studio-field request-log-history" hidden>运行记录<select aria-label="Scenario 运行记录"></select></label>
@@ -524,15 +568,11 @@
             <summary>查看失败的模型响应</summary>
             <pre></pre>
           </details>
-        </section>
-        <details>
-          <summary>说话人映射</summary>
-          <label for="speakers">按原文行号填写 JSON，未指定的对白标为「？：」。</label>
-          <textarea id="speakers" class="code compact" spellcheck="false" placeholder='{"6": "林岚", "7": "周明"}'></textarea>
-        </details>
+        </section></details>
         </div>
       </details></div>
-        <section id="scene-panel" class="panel" aria-labelledby="scene-title">
+        <details id="scene-panel" class="panel" open>
+        <summary>校对场景与台词</summary>
         <div class="panel-head">
           <h2 id="scene-title"><svg class="ui-icon" aria-hidden="true" focusable="false"><use href="#icon-message"></use></svg>场景与台词</h2>
           <select id="scene" aria-label="选择场景" disabled><option>暂无场景</option></select>
@@ -559,13 +599,14 @@
             <button id="scenario-line-delete" type="button">删除</button>
           </div>
         </form>
-      </section>
+      </details>
       </section>
       <section id="approved-assets" class="workspace-view" data-project-view data-workspace-view="已通过资产" hidden>
         <div class="approved-toolbar" role="search" aria-label="筛选已通过资产">
           <label>搜索<input id="approved-query" type="search" placeholder="节点、文件名或资源 ID"></label>
           <label>来源节点<select id="approved-filter"><option value="">全部节点</option></select></label>
           <button id="approved-refresh" type="button">刷新</button>
+          <button id="approved-clear" type="button" class="text-button" hidden>清除筛选</button>
           <p id="approved-status" class="hint" role="status"></p>
         </div>
         <div class="approved-layout">
@@ -574,7 +615,7 @@
             <ul id="approved-list"></ul>
             <p id="approved-empty" class="hint" hidden></p>
           </section>
-          <section id="approved-detail" class="panel approved-detail" aria-label="资产详情" hidden></section>
+          <section id="approved-detail" class="panel approved-detail" aria-label="资产详情" tabindex="-1" hidden></section>
         </div>
       </section>
 
@@ -661,7 +702,7 @@
               <a class="toolbar-link" id="ide-full-link" href="#script-ide-workspace">打开完整工作区</a>
               <a class="toolbar-link" id="ide-stage-link" href="#stage-script">查看流程节点</a>
               <button id="ide-play" type="button">剧情预览</button>
-              <button id="ide-save" class="primary" type="button" disabled>保存全部</button>
+              <button id="ide-save" class="primary" type="button" disabled>保存工程文件</button>
             </div>
           </header>
           <nav class="ide-views" aria-label="脚本工作区">
@@ -697,7 +738,7 @@
                 <button id="ide-delete" type="button">删除</button>
               </div>
               <div id="ide-empty" class="ide-empty">
-                <h3 id="ide-empty-title">打开 Ren’Py 工程</h3>
+                <h3 id="ide-empty-title">开始制作</h3>
                 <p id="ide-empty-detail">从项目剧本生成起稿，或导入已有工程。</p>
                 <div id="ide-empty-actions" class="ide-tools">
                   <button type="button" class="primary" data-ide-empty="generate">从 Scenario 生成</button>
@@ -708,15 +749,16 @@
               <div id="ide-code" hidden></div>
               <div class="ide-status"><span id="ide-position"></span><span id="ide-version"></span></div>
             </div>
-            <aside class="ide-assets" aria-labelledby="ide-assets-title">
-              <label>当前文件大纲<select id="ide-label"><option value="">跳转到符号</option></select></label>
-              <h3 id="ide-assets-title">素材</h3>
+            <aside class="ide-assets" aria-label="文件大纲与素材">
+              <label id="ide-outline">当前文件大纲<select id="ide-label"><option value="">跳转到符号</option></select></label>
+              <details id="ide-asset-tools" open><summary>素材</summary>
               <label>素材<select id="ide-asset"><option value="">选择素材</option></select></label>
               <div id="ide-media" class="script-media"></div>
               <label>插入内容<select id="ide-action"><option value="path">文件路径</option></select></label>
               <button id="ide-insert" type="button" disabled>插入到光标</button>
               <p id="ide-assets-status" class="hint" role="status"></p>
               <a href="#approved-assets">管理已通过资产</a>
+              </details>
             </aside>
           </div>
           <section id="ide-view-story" class="ide-mode ide-story" aria-label="剧情编辑" hidden>
@@ -942,9 +984,13 @@
           <fieldset class="mode-switch">
             <legend class="sr-only">图像模型来源</legend>
             <label><input type="radio" name="image-mode" value="local" disabled><span>本地模型</span></label>
-            <label><input type="radio" name="image-mode" value="online" checked><span>Provider</span></label>
+            <label><input type="radio" name="image-mode" value="online" checked><span>在线服务商</span></label>
           </fieldset>
           <p id="image-mode-note" class="hint"></p>
+          <div class="studio-actions image-setup-links">
+            <a id="image-online-setup" href="#api-providers">配置在线服务</a>
+            <a id="image-local-setup" href="#plugin-manager">启用本地图像插件</a>
+          </div>
           <div id="image-prompt-tools"><div class="studio-actions prompt-actions">
             <label for="image-preset" class="sr-only">提示词样例</label>
             <select id="image-preset"><option value="">载入提示词样例</option><option value="portrait">军服近景肖像</option><option value="duo">双人花园</option><option value="library">图书馆日常</option></select>

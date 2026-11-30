@@ -8,6 +8,7 @@ let editingProvider;
 let editingModelProvider;
 let modelPage = 0;
 const modelsPerPage = 40;
+const compactProviders = matchMedia('(max-width: 767px)');
 
 function providerRefValue(ref) {
   return ref?.provider_id && ref?.model ? JSON.stringify([ref.provider_id, ref.model]) : '';
@@ -67,6 +68,10 @@ function effectiveNodeModel(id) {
 function refreshProjectLlmStatus() {
   refreshNodeModelSelectors();
   field('online-default-model').textContent = defaultModelLabel('image');
+  field('config-llm-model-label').textContent = defaultModelLabel('text');
+  field('config-llm-scenario-model-label').textContent = defaultModelLabel('text');
+  field('config-image-model-label').textContent = defaultModelLabel('image');
+  updateScenarioRunMode();
   updateVoiceMode();
 }
 
@@ -110,15 +115,28 @@ function selectProvider(id) {
   modelPage = 0;
   field('api-model-query').value = '';
   field('api-model-filter').value = 'all';
+  field('settings-api').dataset.detail = '';
   renderProviders();
-  [...field('api-provider-list').children].find((button) => button.dataset.provider === id)?.focus();
+  if (compactProviders.matches) field('api-provider-workspace').focus();
+  else focusProviderChoice();
 }
+
+function focusProviderChoice() {
+  const choice = [...field('api-provider-list').children].find((button) => button.dataset.provider === selectedProviderId);
+  (choice || field('api-provider-add')).focus();
+}
+
+field('api-provider-back').onclick = () => {
+  field('settings-api').removeAttribute('data-detail');
+  focusProviderChoice();
+};
 
 function renderProviders() {
   const host = field('api-provider-list');
   const provider = currentProvider() || providerCatalog.providers.find((item) => item.models.length) || providerCatalog.providers[0];
   selectedProviderId = provider?.id;
   field('api-provider-workspace').hidden = !provider;
+  if (!provider) field('settings-api').removeAttribute('data-detail');
   host.replaceChildren(...providerCatalog.providers.map((item) => {
     const choice = providerButton('', () => selectProvider(item.id));
     choice.className = 'provider-choice';
@@ -166,7 +184,7 @@ function renderModelRows() {
   if (!filtered.length) {
     host.replaceChildren(providerNode('p', 'provider-empty-models', total
       ? '没有匹配的模型。试试其他关键词或用途。'
-      : '点击 Fetch Models 读取目录。服务商未提供目录时，使用「手动添加」。'));
+      : '点击「获取模型列表」读取目录。服务商未提供目录时，使用「手动添加」。'));
     return;
   }
 
@@ -500,7 +518,7 @@ field('api-defaults-form').onsubmit = async (event) => {
     await request('/api/providers/defaults/save', {defaults});
     delete form.dataset.dirty;
     await refreshApiProviders();
-    providerMessage(field('api-defaults-status'), '默认模型已保存。');
+    providerMessage(field('api-defaults-status'), '工作区默认模型已保存。');
   } catch (error) {
     providerMessage(field('api-defaults-status'), error.message, true);
     button.disabled = false;

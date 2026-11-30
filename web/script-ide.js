@@ -90,6 +90,12 @@
     const busy = !buffer || buffer.busy;
     const hasFile = Boolean(buffer?.name);
     const anyFile = Boolean(buffer && Object.keys(buffer.files).length);
+    pane.classList.toggle('ide-awaiting-files', !anyFile);
+    pane.querySelector('.ide-explorer').hidden = !anyFile;
+    get('outline').hidden = !hasFile;
+    const hasAssets = get('asset').options.length > 1;
+    get('asset-tools').hidden = !hasAssets;
+    pane.querySelector('.ide-assets').hidden = !hasFile && !hasAssets;
     if (buffer?.busy) pane.dataset.busy = 'true';
     else delete pane.dataset.busy;
     editor.readOnly(busy || !hasFile);
@@ -307,7 +313,7 @@
       }
       adopt(buffer, response, false);
       if (project === openProject?.id) {
-        notice(`已保存 ${Object.keys(buffer.files).length} 个源文件。`);
+        notice(`已保存 ${Object.keys(buffer.files).length} 个 Ren’Py 工程文件。`);
         workspace.show();
       }
     });

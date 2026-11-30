@@ -144,7 +144,10 @@
             ? '本机可用 MPS 预览已安装的 SDXL LoRA；请选择 SDXL LoRA 或切换在线模型。'
             : '新环境请展开本地工具箱，拉取推理组件或完整 LoRA 工具链。')
       : (onlineProvider ? `将通过 ${onlineProvider.name} 调用 ${chosenOnline.model}。`
-        : '请在此选择可用模型，或在「API Provider」设置全局默认图像模型。');
+        : '请选择可用模型，或在「模型服务商」设置工作区默认图像模型。');
+    const localSetup = get('local-setup');
+    localSetup.href = localPluginEnabled ? '#stage-models' : '#plugin-manager';
+    localSetup.textContent = localPluginEnabled ? '安装本地工具' : '启用本地图像插件';
     get('generate').disabled = working || !ready || Boolean(pipelineModel && !pipelineModel.selected)
       || (inBackgroundNode() && (!backgroundPrompt || selectedPrompt !== backgroundPrompt));
     get('export-lora').disabled = exportingLora || !value('lora');
@@ -456,7 +459,7 @@
       if (background) {
         const choose = document.createElement('button');
         choose.type = 'button';
-        choose.textContent = '选为背景成果';
+        choose.textContent = '选用此图';
         choose.onclick = () => {
           backgroundSelection = {job: job.id, name: item.name};
           reportNodeOutput('background-generation', {reference: {kind: 'artifact', id: `${job.id}/images/${item.name}`}});
