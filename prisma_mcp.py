@@ -11,9 +11,10 @@ from urllib.parse import quote
 from image_toolkit import IMAGE_TYPES, ONLINE_SIZES, SAMPLERS
 from image_library import KINDS
 from lora_export import save_export
-from pipeline_nodes import LOCAL_NODE_IDS, REFERENCE_KINDS
+from pipeline_nodes import REFERENCE_KINDS
 from pipeline_plugins import PluginManager
 from pipeline_workflow import PipelineWorkflow
+from plugins.local_portrait import LocalPortrait, NODE as LOCAL_PORTRAIT
 from prisma_workflow import StudioWorkflow, inspect, make_archive
 from scenario_production import ScenarioProduction
 from provider_model_info import TEST_OPERATIONS
@@ -61,15 +62,15 @@ def rpc_error(ident, code, message):
     return {'jsonrpc': '2.0', 'id': ident, 'error': {'code': code, 'message': message}}
 
 
-NODE_TOOLS = {
-    'scenario_draft': 'scenario', 'scenario_production_generate': 'scenario',
-    'scenario_production_publish': 'scenario',
-    'scenario_asset_prompt': 'prompt', 'scenario_background_prompt': 'background-generation',
-    'script_preview': 'cues', 'script_bind': 'cues', 'speech_generate': 'voice-assets',
-    'renpy_export': 'export', 'image_install': 'models', 'lora_import': 'models',
-    'lora_prepare': 'models', 'lora_export': 'models', 'dataset_save': 'dataset',
-    'dataset_restore': 'dataset', 'lora_train': 'train',
-}
+def image_input_sources(mode, sources):
+    if sources is not None and not isinstance(sources, dict):
+        raise ValueError('输入来源须为对象。')
+    selected = dict(sources or {})
+    if mode:
+        source = 'models' if mode == 'local' else 'online'
+        if selected.setdefault('model', source) != source:
+            raise ValueError('图像生成方式与所选模型输入来源不同。')
+    return selected
 
 
 class PrismaMCP:
@@ -78,6 +79,7 @@ class PrismaMCP:
         self.workflow = StudioWorkflow(images.resources)
         self.plugins = PluginManager(images.resources, node_manifests)
         self.pipeline = PipelineWorkflow(images.resources, images.jobs, plugins=self.plugins)
+        self.portraits = LocalPortrait(images, self.pipeline)
         self.script_editor = ScriptEditor(images.resources, self.pipeline)
         self.production = ScenarioProduction(self.workflow, self.script_editor, images.resources)
         self.renpy_sdk = RenpySDK(self.script_editor, self.pipeline, images.jobs)
@@ -159,7 +161,8 @@ class PrismaMCP:
              self.workflow.anchor, {'scenario': SCENARIO, 'cues': {'type': ['object', 'string']}, 'project_id': JOB}, ('scenario',))
         tool('scenario_asset_prompt', 'Register a background, sprite or CG prompt with the nearby Scenario lines for review.', self.workflow.asset_prompt,
              {'scenario': SCENARIO, 'scene': TEXT, 'kind': enum('background', 'sprite', 'cg'), 'line': INT,
-              'brief': TEXT, 'trigger': TEXT, 'actor': TEXT, 'project_id': JOB}, ('scenario', 'scene', 'kind'))
+              'brief': TEXT, 'trigger': TEXT, 'actor': TEXT, 'project_id': JOB, 'config': PROJECT_CONFIG},
+             ('scenario', 'scene', 'kind'))
         tool('scenario_background_prompt', 'Prepare an image prompt from a project scene background design.',
              self.workflow.background_prompt, {'project_id': JOB, 'id': TEXT}, ('project_id', 'id'))
         tool('script_preview', 'Compile Ren’Py in memory with scene, dialogue and asset mappings.',
@@ -258,14 +261,42 @@ class PrismaMCP:
              self.plugins.list, {}, read_only=True)
         tool('plugin_set_enabled', 'Enable or disable a registered workspace node plugin and refresh the active graph.',
              self.plugins.set_enabled, {'id': TEXT, 'enabled': BOOL}, ('id', 'enabled'))
+        tool('plugin_settings', 'Read the editable workspace settings for a registered plugin.',
+             self.plugins.get_settings, {'id': TEXT}, ('id',), read_only=True)
+        tool('plugin_save_settings', 'Save plugin settings. Local image runtime paths take effect after the service restarts.',
+             self.plugins.save_settings, {'id': TEXT, 'values': OBJECT}, ('id', 'values'))
+        tool('plugin_delete', 'Remove a plugin from this workspace and hide its nodes. Keep project results and installed files.',
+             self.plugins.remove, {'id': TEXT}, ('id',), destructive=True)
+        tool('plugin_restore', 'Restore a removed plugin to this workspace in the disabled state.',
+             self.plugins.restore, {'id': TEXT}, ('id',))
+        tool('image_preset_save', 'Save an immutable local generation preset. Omit project_id for a workspace-shared preset.',
+             self.portraits.save_preset, {'name': TEXT, 'project_id': JOB, 'base_model': enum('sd1', 'sdxl', 'anima'),
+                 'positive': TEXT, 'negative': TEXT, 'lora': TEXT, 'width': INT, 'height': INT, 'steps': INT,
+                 'cfg': schema('number'), 'weight': schema('number'), 'sampler': enum(*SAMPLERS), 'source': TEXT}, ('name',))
+        tool('image_portrait_options', 'List passed character inputs, local presets, and visible LoRAs for a project.',
+             self.portraits.options, {'project_id': JOB}, ('project_id',), read_only=True)
+        tool('image_portrait_prepare', 'Combine the passed character prompt and local style preset. Save the exact recipe for review.',
+             self.portraits.prepare, {'project_id': JOB, 'character_id': TEXT, 'preset_id': TEXT,
+                                      'seed': schema(['integer', 'null']), 'count': INT}, ('project_id', 'character_id', 'preset_id'))
+        tool('image_portrait_generate', 'Queue a portrait using an immutable prepared prompt and its recorded settings.',
+             self.portraits.generate, {'project_id': JOB, 'plan_id': TEXT}, ('project_id', 'plan_id'))
+        tool('image_portrait_select', 'Register a portrait candidate as durable media for the parent node review.',
+             self.portraits.select, {'project_id': JOB, 'job_id': JOB, 'name': TEXT}, ('project_id', 'job_id', 'name'))
         tool('pipeline_state', 'Read the project graph, current result versions, and node lifecycle states with received input versions and missing inputs.',
              self.pipeline.state, {'project_id': JOB}, ('project_id',), read_only=True)
         tool('pipeline_inputs', 'Read passed upstream versions and available scene background drafts separately.',
              self.pipeline.inputs, {**stage, 'input_sources': OBJECT}, ('project_id', 'node'), read_only=True)
         tool('pipeline_check', 'Check all required node input ports before executing a node. Optionally select an approved source per port.',
              self.pipeline.require_ready, {**stage, 'input_sources': OBJECT}, ('project_id', 'node'), read_only=True)
+        tool('pipeline_describe', 'Read the node method, workflow parameter types, declared outputs and accepted tool arguments.',
+             self.describe_node, {'node': TEXT}, ('node',), read_only=True)
+        tool('pipeline_run', 'Run the declared method of a project node once its inputs are ready. Results still require approval.',
+             self.run_node, {**stage, 'operation': TEXT, 'arguments': OBJECT, 'input_sources': OBJECT},
+             ('project_id', 'node'), open_world=True)
         tool('pipeline_approved', 'List current approved project outputs and their resource IDs. Specify a node to read its full output notes. needs_review indicates changed upstream versions.',
              self.pipeline.approved, stage, ('project_id',), read_only=True)
+        tool('pipeline_approved_assets', 'List approved project assets with type categories and every source node version.',
+             self.pipeline.approved_assets, {'project_id': JOB}, ('project_id',), read_only=True)
         tool('pipeline_reusable', 'Find available project and shared artifacts that the node can reuse.',
              self.pipeline.reusable, {**stage, 'query': TEXT}, ('project_id', 'node'), read_only=True)
         tool('pipeline_action', 'Record a node result version, retry a node, or pass its current output to every direct downstream node. Node versions belong to a single project.',
@@ -311,7 +342,7 @@ class PrismaMCP:
                                'loras': schema('array', items=TEXT, minItems=1, maxItems=2),
                                'base_model': enum('sd1', 'sdxl', 'anima'), 'width': INT,
                                'height': INT, 'steps': INT, 'cfg': schema('number'), 'sampler': enum(*SAMPLERS),
-                               'weight': schema('number'), 'seed': INT, 'prompt_id': TEXT,
+                               'weight': schema('number'), 'seed': schema(['integer', 'null']), 'prompt_id': TEXT,
                                'project_id': JOB, 'pipeline_node': enum('generation', 'background-generation')},
              ('prompt',), open_world=True)
         tool('image_job', 'Read a job state, parameters, input hashes, log tail, and artifact links by job ID.',
@@ -331,6 +362,14 @@ class PrismaMCP:
                            'files': schema('object', additionalProperties=TEXT), 'config': PROJECT_CONFIG,
                            'project_title': TEXT, 'script_id': TEXT,
                            'asset_ids': schema('object', additionalProperties=TEXT), 'project_id': JOB})
+        for node in self.plugins.available_registry.nodes.values():
+            missing = set(node.method.operations) - self.tools.keys()
+            if missing:
+                raise ValueError(f'{node.id} 声明了未注册的方法：{", ".join(sorted(missing))}。')
+            if node.method.bindings:
+                properties = self.tools[node.method.operation][1]['inputSchema']['properties']
+                if unknown := {arg for arg, *_ in node.method.bindings} - properties.keys():
+                    raise ValueError(f'{node.id} 绑定了方法未声明的参数：{", ".join(sorted(unknown))}。')
 
     def provider_save(self, data):
         result = self.workflow.providers.save(data)
@@ -357,11 +396,67 @@ class PrismaMCP:
                                          annotations=dict(readOnlyHint=read_only, destructiveHint=destructive,
                                                           openWorldHint=open_world)))
 
-    def run_operation(self, name, args, handler):
-        node = NODE_TOOLS.get(name)
+    def describe_node(self, data):
+        registry = self.pipeline.registry
+        node = registry.nodes[registry.require_id(data.get('node'))]
+        description = registry.describe_node(node)
+        description['method']['arguments'] = {name: self.tools[name][1]['inputSchema']
+                                              for name in node.method.operations if name in self.tools}
+        return description
+
+    def run_node(self, data):
+        registry = self.pipeline.registry
+        node = registry.nodes[registry.require_id(data.get('node'))]
+        operation = data.get('operation') or node.method.operation
+        if operation not in node.method.operations or operation in ('pipeline_run', 'pipeline_action'):
+            raise ValueError('此节点没有该运行方法。手动成果通过节点审核提交。')
+        arguments = data.get('arguments', {})
+        if not isinstance(arguments, dict):
+            raise ValueError('方法参数须为对象。')
+        arguments = dict(arguments, project_id=data['project_id'])
+        input_sources = data.get('input_sources')
+        if input_sources is not None and not isinstance(input_sources, dict):
+            raise ValueError('输入来源须为对象。')
+        if operation == 'image_generate':
+            input_sources = image_input_sources(arguments.get('mode'), input_sources)
+        request = dict(data, input_sources=input_sources or {})
+        with self.images.resources.lock:
+            resolution = self.pipeline.require_ready(request)
+            if operation == node.method.operation and any(arg not in arguments for arg, *_ in node.method.bindings):
+                result = self.pipeline.inputs(request)
+                sources = {port['id']: port['selected'] for port in result['status']['ports']}
+                entries = {entry['node']: entry for entry in result['inputs']}
+                for arg, port, kind, field in node.method.bindings:
+                    if arg in arguments:
+                        continue
+                    entry = entries.get(sources[port], {})
+                    ref = next((ref for ref in entry.get('references', []) if ref['kind'] == kind), None)
+                    if ref:
+                        metadata = self.images.library_item(ref)['metadata']
+                        if field in metadata:
+                            arguments[arg] = metadata[field]
+        return self.invoke(operation, arguments,
+                           node=node.id, input_sources=input_sources, expected_inputs=resolution['received'])
+
+    def run_operation(self, name, args, handler, *, node=None, input_sources=None, expected_inputs=None):
+        registry = self.pipeline.registry
+        declared = self.plugins.available_registry.operations.get(name, ())
         project = args.get('project_id')
+
+        def ready(node, sources):
+            result = self.pipeline.require_ready({'project_id': project, 'node': node, 'input_sources': sources})
+            if expected_inputs is not None and result['received'] != expected_inputs:
+                raise ValueError('上游输入版本已变化，请刷新后重新运行。')
+            return result
+
         if name == 'image_replay':
             original = self.images.jobs.get(args['id'])
+            options = original['options']
+            if original['kind'] == 'generate' and options.get('pipeline_node') == LOCAL_PORTRAIT:
+                project, plan = options['project_id'], options['prompt_id']
+                self.portraits.plan(project, plan)
+                return self.run_operation('image_portrait_generate', {'project_id': project, 'plan_id': plan},
+                                          lambda _: handler(args), node=LOCAL_PORTRAIT)
             operation = {'generate': 'image_generate', 'train': 'lora_train', 'install': 'image_install'}.get(original['kind'])
             if operation:
                 return self.run_operation(operation, original['options'], lambda _: handler(args))
@@ -369,7 +464,7 @@ class PrismaMCP:
             mode = args.get('mode')
             if mode not in (None, 'local', 'online'):
                 raise ValueError('图像生成方式无效。')
-            if mode == 'local' and 'models' not in self.pipeline.registry.nodes:
+            if mode == 'local' and 'models' not in registry.nodes:
                 raise ValueError('请先在插件管理中启用「本地图像与 LoRA」。')
             args = dict(args)
             if project:
@@ -379,11 +474,12 @@ class PrismaMCP:
                     if prompt['project_id'] == project:
                         context = prompt['metadata'].get('context', {})
                 scene = context.get('scene_design_id') or args.get('scene_design_id')
-                node = args.get('pipeline_node') or ('background-generation' if scene else 'generation')
-                if node not in ('generation', 'background-generation'):
+                if node and args.get('pipeline_node') not in (None, node):
+                    raise ValueError('方法参数指定的图像生成节点与调用节点不同。')
+                node = node or args.get('pipeline_node') or ('background-generation' if scene else 'generation')
+                if node not in registry.operations.get(name, ()):
                     raise ValueError('图像生成节点无效。')
-                sources = {'model': 'models' if mode == 'local' else 'online'} if mode else None
-                resolution = self.pipeline.require_ready({'project_id': project, 'node': node, 'input_sources': sources})
+                resolution = ready(node, image_input_sources(mode, input_sources))
                 if node == 'background-generation':
                     background_version = resolution['received']['background-assets']
                     background = self.pipeline.inputs({'project_id': project, 'node': node})['inputs']
@@ -398,10 +494,16 @@ class PrismaMCP:
             else:
                 args['mode'] = mode or 'online'
             return handler(args)
-        if node in LOCAL_NODE_IDS and node not in self.pipeline.registry.nodes:
-            raise ValueError('请先在插件管理中启用「本地图像与 LoRA」。')
+        if declared:
+            active = registry.operations.get(name, ())
+            if not active:
+                raise ValueError('请先在插件管理中启用此操作所属的插件。')
+            if node is None and len(active) == 1:
+                node = active[0]
+            if node not in active:
+                raise ValueError('此操作须指定一个已启用且声明了该方法的节点。')
         if node and project:
-            self.pipeline.require_ready({'project_id': project, 'node': node})
+            ready(node, input_sources)
         return handler(args)
 
     def save_dataset(self, args):
@@ -514,9 +616,7 @@ class PrismaMCP:
         return {'id': ident, 'path': str(path),
                 'url': f'{self.base_url}/api/exports/{ident}/prisma-renpy.zip'}
 
-    def call(self, params):
-        name = params.get('name')
-        args = params.get('arguments', {})
+    def invoke(self, name, args, *, node=None, input_sources=None, expected_inputs=None):
         if not isinstance(name, str) or name not in self.tools or not isinstance(args, dict):
             raise ValueError('未知工具或参数对象无效。')
         handler, tool = self.tools[name]
@@ -527,10 +627,14 @@ class PrismaMCP:
             raise ValueError(f'缺少参数：{sorted(missing)}；未知参数：{sorted(extra)}。')
         for field, value in args.items():
             validate_input(value, spec['properties'][field], field)
+        if args.get('project_id'):
+            self.images.resources.project_record(args['project_id'])
+        return self.run_operation(name, args, handler, node=node, input_sources=input_sources,
+                                  expected_inputs=expected_inputs)
+
+    def call(self, params):
         try:
-            if args.get('project_id'):
-                self.images.resources.project_record(args['project_id'])
-            output = self.run_operation(name, args, handler)
+            output = self.invoke(params.get('name'), params.get('arguments', {}))
         except (OSError, ValueError) as error:
             return {'isError': True, 'content': [{'type': 'text', 'text': str(error)}]}
         data, blocks = output if isinstance(output, tuple) else (output, [])
@@ -570,7 +674,7 @@ class PrismaMCP:
 
 def validate_input(value, spec, field):
     types = {'string': (str,), 'boolean': (bool,), 'object': (dict,),
-             'integer': (int,), 'number': (int, float), 'array': (list,)}
+             'integer': (int,), 'number': (int, float), 'array': (list,), 'null': (type(None),)}
     kinds = spec['type'] if isinstance(spec['type'], list) else [spec['type']]
     allowed = tuple(item for kind in kinds for item in types[kind])
     if type(value) not in allowed or ('enum' in spec and value not in spec['enum']):

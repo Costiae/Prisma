@@ -25,6 +25,7 @@ import zipfile
 from image_jobs import INDEX_PROJECTION, Jobs, JOB_ID, now, write_json
 from image_library import ImageLibrary, KINDS, artifact_id, timestamp
 from api_providers import ApiProviders, api_request
+from plugins.local_image import LocalImagePaths
 from workspace_resources import MEDIA_TYPES, WorkspaceResources, content_id
 from prisma import normalize_scenario
 
@@ -181,7 +182,7 @@ def decode_blob(data):
 
 
 def first_file(*paths):
-    return next((path for path in paths if path.is_file()), None)
+    return next((path for path in paths if path is not None and path.is_file()), None)
 
 
 def sha256_file(path):
@@ -266,13 +267,14 @@ class ImageToolkit:
     def __init__(self, root, *, workspace=None, legacy_home=None, reference=None, use_existing=True):
         self.root = root
         self.home = (workspace or root / 'build' / 'prisma-images').resolve()
-        self.legacy = legacy_home or Path(os.environ.get('PRISMA_MEDIA_HOME', 'E:/LLM/prisma-media'))
-        self.pilot = root / 'build' / 'prisma-style-lora'
+        paths = LocalImagePaths.load(self.home, legacy_home=legacy_home, use_existing=use_existing)
+        self.legacy = paths.legacy_media_dir
+        self.pilot = paths.pilot_dir
         self.reference = (reference or root / 'Reference' / 'Img').resolve()
         self.use_existing = use_existing
-        self.downloads = self.home / 'downloads'
-        self.tools = self.home / 'tools'
-        self.models = self.home / 'models'
+        self.downloads = paths.downloads_dir
+        self.tools = paths.tools_dir
+        self.models = paths.models_dir
         self.dataset_root = self.home / 'datasets'
         self.lora_root = self.home / 'loras'
         self.library = ImageLibrary(self.home)
@@ -300,12 +302,12 @@ class ImageToolkit:
         return parent / 'venv' / directory / executable
 
     def engine(self):
-        installed = self.tools / 'sd-cpp' / 'sd-cli.exe'
-        return first_file(installed, self.legacy / 'stable-diffusion.cpp' / 'sd-cli.exe') if self.use_existing else first_file(installed)
+        return first_file(self.tools / 'sd-cpp' / 'sd-cli.exe',
+                          self.tools / 'stable-diffusion.cpp' / 'sd-cli.exe',
+                          self.legacy / 'stable-diffusion.cpp' / 'sd-cli.exe' if self.legacy else None)
 
     def base(self):
-        installed = self.models / BASE_NAME
-        return first_file(installed, self.legacy / BASE_NAME) if self.use_existing else first_file(installed)
+        return first_file(self.models / BASE_NAME, self.legacy / BASE_NAME if self.legacy else None)
 
     def training_base(self, model_id):
         if model_id == 'sd1':
@@ -375,12 +377,12 @@ class ImageToolkit:
         return result
 
     def trainer(self):
-        parents = (self.tools, self.pilot) if self.use_existing and self.windows else (self.tools,)
+        parents = (self.tools, self.pilot) if self.pilot and self.pilot != self.tools and self.windows else (self.tools,)
         for parent in parents:
             code = parent / 'sd-scripts'
             python = self.training_python(parent)
             cache = parent / 'tokenizer-cache'
-            ready = parent == self.pilot
+            ready = parent != self.tools
             if parent == self.tools:
                 try:
                     marker = json.loads((parent / 'trainer-ready.json').read_text(encoding='utf-8'))
@@ -412,7 +414,7 @@ class ImageToolkit:
     def standalone_loras(self):
         found = {}
         previous = (('output', 'R1'), ('inference-lora', 'R1'),
-                    ('output-v2', 'R2'), ('output-v3', 'R3')) if self.use_existing else ()
+                    ('output-v2', 'R2'), ('output-v3', 'R3')) if self.pilot else ()
         for directory, run in previous:
             for path in sorted((self.pilot / directory).glob('*.safetensors')):
                 if not path.is_file() or not under(self.pilot / directory, path) or not LORA_STEM.fullmatch(path.stem):
@@ -539,16 +541,19 @@ class ImageToolkit:
         else:
             candidates = []
         if self.use_existing:
-            for folder, role in ((self.root / 'Reference', 'reference'), (self.root / 'examples', 'reference'),
-                                 (self.pilot / 'profiles', 'profile'), (self.pilot / 'review', 'review'),
-                                 (self.pilot / 'experiments', 'experiment'),
-                                 (self.root / 'build' / 'local-media-preview', 'review')):
+            folders = [(self.root / 'Reference', 'reference'), (self.root / 'examples', 'reference'),
+                       (self.root / 'build' / 'local-media-preview', 'review')]
+            if self.pilot:
+                folders.extend((self.pilot / name, role) for name, role in
+                               (('profiles', 'profile'), ('review', 'review'), ('experiments', 'experiment')))
+                portable = self.pilot / 'portable'
+                candidates.extend((path, 'experiment') for path in portable.glob('*')
+                                  if path.is_file() and under(portable, path))
+            for folder, role in folders:
                 if not folder.is_dir():
                     continue
                 paths = folder.glob('*') if role == 'reference' else folder.rglob('*')
                 candidates.extend((path, role) for path in paths if path.is_file() and under(folder, path))
-            portable = self.pilot / 'portable'
-            candidates.extend((path, 'experiment') for path in portable.glob('*') if path.is_file() and under(portable, path))
             build = self.root / 'build'
             for folder in (path for path in build.glob('*') if path.is_dir() and under(build, path)):
                 if folder.resolve() == self.home:
@@ -586,7 +591,7 @@ class ImageToolkit:
             if path:
                 records.append(dict(kind='tool', id=ident, label=label, path=path,
                                     updated=timestamp(path), state='installed'))
-        if self.use_existing:
+        if self.legacy:
             audio_tools = {'aivis': ('AivisSpeech', 'aivis'), 'voicevox': ('VOICEVOX', 'voicevox'),
                            'kokoro': ('Kokoro', 'kokoro-int8-multi-lang-v1_1')}
             for ident, (label, folder) in audio_tools.items():
@@ -776,9 +781,9 @@ class ImageToolkit:
         previous = (
             ('r2', 'R2 原训练集', self.pilot / 'dataset' / '10_prismacel'),
             ('r3', 'R3 原训练集', self.pilot / 'dataset-v3' / '10_prismacel'),
-        ) if self.use_existing else ()
+        ) if self.pilot else ()
         for ident, label, directory in previous:
-            if directory.is_dir() and under(self.root, directory):
+            if directory.is_dir() and under(self.pilot, directory):
                 result[ident] = (directory, label)
         for record in sorted(self.dataset_root.glob('*/dataset.json')):
             ident = record.parent.name
@@ -813,6 +818,8 @@ class ImageToolkit:
                       'engine': str(self.engine() or ''), 'model': str(self.base() or ''),
                       'trainer': str(trainer_path or ''), 'workspace': str(self.home),
                       'reference': str(self.reference),
+                      'models_dir': str(self.models), 'tools_dir': str(self.tools),
+                      'downloads_dir': str(self.downloads),
                       'training_device': {'cuda': 'NVIDIA CUDA 12.4', 'mps': 'Apple Metal (MPS / MLX)'}.get(
                           self.training_backend, '不支持本地训练'),
                       'managed_model': BASE_NAME, 'trainer_revision': TRAINER_REV,
@@ -1189,8 +1196,10 @@ class ImageToolkit:
                 if model_id in ('iris3b', 'anima'):
                     self.install_mflux(job, stage)
                 elif self.windows and not self.engine():
-                    archive = self.legacy / SD_ARCHIVE
-                    if self.use_existing and archive.is_file():
+                    archive = self.legacy / SD_ARCHIVE if self.legacy else None
+                    cached = self.downloads / SD_ARCHIVE
+                    has_cache = cached.is_file() and under(self.downloads, cached)
+                    if archive and archive.is_file() and not has_cache:
                         job.phase('校验已有推理工具压缩包')
                         with archive.open('rb') as stream:
                             if hashlib.file_digest(stream, 'sha256').hexdigest() != SD_HASH:
@@ -1628,14 +1637,15 @@ class ImageToolkit:
                 variants.append((path, ident, label, weight if path else None))
             sampler = choice(data.get('sampler', 'er_sde'), ANIMA_SAMPLERS, '采样器')
             prompt_text = prompt
-            prompt_lower = prompt_text.lower()
-            prompt_prefix = [token for token in ('masterpiece', 'best quality', 'score_7', 'safe')
-                             if token not in prompt_lower]
-            if (any(path for path, _, _, _ in variants)
-                    and not re.search(r'\bprismaStyle\b', prompt_text, re.IGNORECASE)):
-                prompt_prefix.append('prismaStyle')
-            if prompt_prefix:
-                prompt_text = f'{", ".join(prompt_prefix)}, {prompt_text}'
+            if data.get('pipeline_node') != 'local-portrait':
+                prompt_lower = prompt_text.lower()
+                prompt_prefix = [token for token in ('masterpiece', 'best quality', 'score_7', 'safe')
+                                 if token not in prompt_lower]
+                if (any(path for path, _, _, _ in variants)
+                        and not re.search(r'\bprismaStyle\b', prompt_text, re.IGNORECASE)):
+                    prompt_prefix.append('prismaStyle')
+                if prompt_prefix:
+                    prompt_text = f'{", ".join(prompt_prefix)}, {prompt_text}'
             options.update(model=TRAINING_BASES['anima']['model'], base_model='anima',
                            base_model_name=TRAINING_BASES['anima']['label'], resolution=512,
                            family='anima', prompt=prompt_text, negative=negative,

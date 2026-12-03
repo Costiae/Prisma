@@ -28,6 +28,7 @@ STATIC = {
     "/plugins.js": ("web/plugins.js", "text/javascript; charset=utf-8"),
     "/providers.js": ("web/providers.js", "text/javascript; charset=utf-8"),
     "/images.js": ("web/images.js", "text/javascript; charset=utf-8"),
+    "/local-portraits.js": ("web/local-portraits.js", "text/javascript; charset=utf-8"),
     "/pipeline.js": ("web/pipeline.js", "text/javascript; charset=utf-8"),
     "/pipeline-layout.js": ("web/pipeline-layout.js", "text/javascript; charset=utf-8"),
     "/script-workbench.js": ("web/script-workbench.js", "text/javascript; charset=utf-8"),
@@ -296,11 +297,20 @@ class Handler(BaseHTTPRequestHandler):
                   '/api/workspace/project/restore-deleted': lambda data: projects.set_project_trash(data, trash=False),
                   '/api/pipeline/state': pipeline.state, '/api/pipeline/inputs': pipeline.inputs,
                   '/api/pipeline/approved': pipeline.approved,
+                  '/api/pipeline/approved-assets': pipeline.approved_assets,
                   '/api/pipeline/reusable': pipeline.reusable,
                   '/api/pipeline/action': pipeline.decide,
                   '/api/pipeline/check': pipeline.require_ready,
+                  '/api/pipeline/describe': self.server.mcp.describe_node,
+                  '/api/pipeline/run': self.server.mcp.run_node,
                   '/api/plugins/list': self.server.mcp.plugins.list,
                   '/api/plugins/set-enabled': self.server.mcp.plugins.set_enabled,
+                  '/api/plugins/settings': self.server.mcp.plugins.get_settings,
+                  '/api/plugins/save-settings': self.server.mcp.plugins.save_settings,
+                  '/api/plugins/delete': self.server.mcp.plugins.remove,
+                  '/api/plugins/restore': self.server.mcp.plugins.restore,
+                  '/api/images/presets': lambda data: self.server.mcp.invoke('image_preset_save', data),
+                  '/api/images/portraits/options': lambda data: self.server.mcp.invoke('image_portrait_options', data),
                   '/api/workspace/assets/import': self.server.images.import_workspace_asset,
                   '/api/images/loras/prepare': self.server.images.prepare_lora,
                   '/api/images/library/list': self.server.images.library_list,
@@ -370,8 +380,11 @@ def main() -> None:
     parser.add_argument('--node-manifest', type=Path, action='append', default=[],
                         help='register additional MetaNode definitions from a local JSON manifest (repeatable)')
     args = parser.parse_args()
-    images = ImageToolkit(ROOT, workspace=args.image_workspace, reference=args.reference_dir,
-                          use_existing=not args.no_existing_media)
+    try:
+        images = ImageToolkit(ROOT, workspace=args.image_workspace, reference=args.reference_dir,
+                              use_existing=not args.no_existing_media)
+    except (OSError, ValueError) as error:
+        parser.error(str(error))
     manifest = images.home / '.service.json'
     try:
         with own_workspace(images.home), ThreadingHTTPServer(('localhost', args.port), Handler) as server:

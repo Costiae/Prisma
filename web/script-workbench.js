@@ -126,7 +126,8 @@
     updateForm();
     const submitted = input();
     try {
-      const response = await request('/api/script/preview', submitted);
+      const response = submitted.project_id ? await requestNodeMethod('cues', submitted, 'script_preview', '/api/script/preview')
+        : await request('/api/script/preview', submitted);
       const result = await response.json();
       if (JSON.stringify(submitted) === JSON.stringify(input())) {
         const selected = result.points.findIndex((item) => item.id === lineId);
@@ -175,8 +176,10 @@
     running = true;
     updateForm();
     try {
-      const response = await request('/api/script/bind', {...submitted, cue, scene: point.scene, index: point.index,
-        line_id: point.id || undefined, replace: value('replace') === '' ? undefined : Number(value('replace'))});
+      const data = {...submitted, cue, scene: point.scene, index: point.index,
+        line_id: point.id || undefined, replace: value('replace') === '' ? undefined : Number(value('replace'))};
+      const response = data.project_id ? await requestNodeMethod('cues', data, undefined, '/api/script/bind')
+        : await request('/api/script/bind', data);
       const result = await response.json();
       if (JSON.stringify(submitted) !== JSON.stringify(input())) return;
       cues.value = JSON.stringify(result.cues, null, 2);

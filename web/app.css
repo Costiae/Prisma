@@ -95,11 +95,11 @@ button.icon-button { display: grid; place-items: center; width: 36px; padding: 0
 .workspace-nav { gap: 12px; }
 .nav-toggle { display: none; }
 .workspace-nav a { display: flex; align-items: center; gap: 10px; min-height: 40px; padding: 8px;
-  border-inline-start: 3px solid transparent; border-radius: 0 6px 6px 0; text-decoration: none;
+  padding-inline-start: 11px; border-radius: 6px; text-decoration: none;
   font-size: 14px; color: var(--muted); white-space: nowrap; }
 .workspace-nav a:hover { background: var(--surface); color: var(--accent); }
 .workspace-nav a[aria-current="page"], .nav-branch[data-active] .nav-branch-heading a {
-  background: var(--accent-soft); color: var(--accent); border-inline-start-color: var(--accent); font-weight: 600;
+  background: var(--accent-soft); color: var(--accent); font-weight: 600;
 }
 .project-nav { display: grid; gap: 4px; padding-top: 12px; border-top: 1px solid var(--divider); }
 .nav-branch-heading { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; }

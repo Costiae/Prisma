@@ -15,7 +15,12 @@
       ],
       "panels": [
         "raw-panel"
-      ]
+      ],
+      "method": {
+        "returns": {
+          "source": "raw-text"
+        }
+      }
     },
     {
       "id": "scenario",
@@ -34,9 +39,28 @@
       "panels": [
         "scenario-draft-controls",
         "scenario-panel",
+        "scenario-request-log",
         "scene-panel"
       ],
-      "retry_control": "draft"
+      "panel_areas": {"scenario-request-log": "results", "scene-panel": "results"},
+      "retry_control": "draft",
+      "method": {
+        "operation": "scenario_draft",
+        "actions": [
+          "scenario_production_generate",
+          "scenario_production_publish"
+        ],
+        "returns": {
+          "scenario": "scenario"
+        },
+        "bindings": {
+          "raw": {
+            "port": "raw",
+            "kind": "source",
+            "field": "text"
+          }
+        }
+      }
     },
     {
       "id": "prompt",
@@ -57,8 +81,22 @@
         "image-negative-row",
         "settings-prompts"
       ],
+      "panel_areas": {"image-status": "results"},
       "retry_control": "image-scene",
-      "inline_output": "prompt"
+      "inline_output": "prompt",
+      "method": {
+        "operation": "scenario_asset_prompt",
+        "returns": {
+          "prompt": "asset-prompt"
+        },
+        "bindings": {
+          "scenario": {
+            "port": "scenario",
+            "kind": "scenario",
+            "field": "scenario"
+          }
+        }
+      }
     },
     {
       "id": "online",
@@ -69,7 +107,12 @@
       "work_label": "配置在线出图",
       "panels": [
         "online-default-panel"
-      ]
+      ],
+      "method": {
+        "returns": {
+          "model": "image-model"
+        }
+      }
     },
     {
       "id": "generation",
@@ -87,6 +130,7 @@
         "image-form",
         "image-results"
       ],
+      "panel_areas": {"image-status": "results", "image-results": "results"},
       "retry_control": "image-generate",
       "input_ports": [
         {
@@ -95,7 +139,8 @@
           "sources": [
             "online",
             "models"
-          ]
+          ],
+          "type": "image-model"
         },
         {
           "id": "prompt",
@@ -103,9 +148,23 @@
           "sources": [
             "prompt"
           ],
-          "required": false
+          "required": false,
+          "type": "asset-prompt"
         }
-      ]
+      ],
+      "method": {
+        "operation": "image_generate",
+        "returns": {
+          "job": "image-job"
+        },
+        "bindings": {
+          "prompt": {
+            "port": "prompt",
+            "kind": "prompt",
+            "field": "prompt"
+          }
+        }
+      }
     },
     {
       "id": "candidates",
@@ -127,7 +186,13 @@
       "panels": [
         "image-results",
         "asset-panel"
-      ]
+      ],
+      "panel_areas": {"image-results": "results"},
+      "method": {
+        "returns": {
+          "media": "media-set"
+        }
+      }
     },
     {
       "id": "external-assets",
@@ -144,7 +209,13 @@
         "asset-panel",
         "image-library"
       ],
-      "snapshot": "assets"
+      "panel_areas": {"image-library": "results"},
+      "snapshot": "assets",
+      "method": {
+        "returns": {
+          "media": "media-set"
+        }
+      }
     },
     {
       "id": "assets",
@@ -162,6 +233,7 @@
         "asset-panel",
         "image-library"
       ],
+      "panel_areas": {"image-library": "results"},
       "input_ports": [
         {
           "id": "media",
@@ -169,9 +241,15 @@
           "sources": [
             "candidates",
             "external-assets"
-          ]
+          ],
+          "type": "media-set"
         }
-      ]
+      ],
+      "method": {
+        "returns": {
+          "media": "media-set"
+        }
+      }
     },
     {
       "id": "cues",
@@ -190,9 +268,22 @@
       ],
       "panels": [
         "script-workbench",
-        "cue-panel"
+        "script-bind",
+        "cue-panel",
+        "script-code"
       ],
-      "retry_control": "script-preview"
+      "panel_areas": {"script-code": "results"},
+      "retry_control": "script-preview",
+      "method": {
+        "operation": "script_bind",
+        "actions": [
+          "script_preview"
+        ],
+        "returns": {
+          "cues": "cues",
+          "preview": "renpy-preview"
+        }
+      }
     },
     {
       "id": "script",
@@ -213,8 +304,14 @@
       "panels": [
         "script-ide"
       ],
+      "panel_areas": {"script-ide": "wide"},
       "retry_control": "ide-generate",
-      "inline_output": "script"
+      "inline_output": "script",
+      "method": {
+        "returns": {
+          "script": "renpy-script"
+        }
+      }
     },
     {
       "id": "export",
@@ -232,9 +329,17 @@
       ],
       "panels": [
         "settings-identity",
-        "export-tools"
+        "export-tools",
+        "export-report"
       ],
-      "retry_control": "build"
+      "panel_areas": {"export-report": "results"},
+      "retry_control": "build",
+      "method": {
+        "operation": "renpy_export",
+        "returns": {
+          "archive": "renpy-archive"
+        }
+      }
     },
     {
       "id": "chapter-brief",
@@ -249,7 +354,12 @@
       "reuse_label": "导入已有素材",
       "panels": [
         "asset-panel"
-      ]
+      ],
+      "method": {
+        "returns": {
+          "brief": "chapter-brief"
+        }
+      }
     },
     {
       "id": "content-overview",
@@ -266,7 +376,12 @@
       "reuse_label": "导入已有素材",
       "panels": [
         "production-registry"
-      ]
+      ],
+      "method": {
+        "returns": {
+          "style": "work-style"
+        }
+      }
     },
     {
       "id": "background-assets",
@@ -285,7 +400,12 @@
       "reuse_label": "导入已有素材",
       "panels": [
         "production-registry"
-      ]
+      ],
+      "method": {
+        "returns": {
+          "designs": "scene-designs"
+        }
+      }
     },
     {
       "id": "background-generation",
@@ -306,6 +426,7 @@
         "image-form",
         "image-results"
       ],
+      "panel_areas": {"image-status": "results", "image-results": "results"},
       "retry_control": "image-generate",
       "input_ports": [
         {
@@ -314,9 +435,19 @@
           "sources": [
             "online",
             "models"
-          ]
+          ],
+          "type": "image-model"
         }
-      ]
+      ],
+      "method": {
+        "operation": "image_generate",
+        "actions": [
+          "scenario_background_prompt"
+        ],
+        "returns": {
+          "image": "background-image"
+        }
+      }
     },
     {
       "id": "music-reference",
@@ -332,7 +463,12 @@
       "reuse_label": "导入已有素材",
       "panels": [
         "asset-panel"
-      ]
+      ],
+      "method": {
+        "returns": {
+          "reference": "audio-reference"
+        }
+      }
     },
     {
       "id": "music-assets",
@@ -354,7 +490,12 @@
       "reuse_label": "导入已有素材",
       "panels": [
         "production-registry"
-      ]
+      ],
+      "method": {
+        "returns": {
+          "audio": "music-assets"
+        }
+      }
     },
     {
       "id": "character-overview",
@@ -371,7 +512,12 @@
       "reuse_label": "导入已有素材",
       "panels": [
         "production-registry"
-      ]
+      ],
+      "method": {
+        "returns": {
+          "characters": "character-designs"
+        }
+      }
     },
     {
       "id": "character-reference",
@@ -387,7 +533,12 @@
       "reuse_label": "导入已有素材",
       "panels": [
         "asset-panel"
-      ]
+      ],
+      "method": {
+        "returns": {
+          "reference": "visual-reference"
+        }
+      }
     },
     {
       "id": "portrait-baseline",
@@ -409,7 +560,12 @@
       "panels": [
         "production-registry",
         "asset-panel"
-      ]
+      ],
+      "method": {
+        "returns": {
+          "portrait": "character-portrait"
+        }
+      }
     },
     {
       "id": "sprite-assets",
@@ -417,8 +573,8 @@
       "kind": "plan",
       "input": "已确认的 CharaDesign 母版与表情指令。",
       "output": "拟记录差分使用的母版版本和改动范围。",
-      "depends_on": [
-        "portrait-baseline"
+      "input_ports": [
+        {"id": "portrait-baseline", "title": "基准立绘", "sources": ["portrait-baseline", "local-portrait"], "type": "character-portrait"}
       ],
       "reuse": [
         "asset",
@@ -429,7 +585,12 @@
       "panels": [
         "production-registry",
         "asset-panel"
-      ]
+      ],
+      "method": {
+        "returns": {
+          "sprites": "character-sprites"
+        }
+      }
     },
     {
       "id": "cg-assets",
@@ -450,7 +611,12 @@
       "panels": [
         "production-registry",
         "asset-panel"
-      ]
+      ],
+      "method": {
+        "returns": {
+          "image": "cg-image"
+        }
+      }
     },
     {
       "id": "voice-reference",
@@ -466,7 +632,12 @@
       "reuse_label": "导入已有素材",
       "panels": [
         "asset-panel"
-      ]
+      ],
+      "method": {
+        "returns": {
+          "reference": "audio-reference"
+        }
+      }
     },
     {
       "id": "voice-baseline",
@@ -486,7 +657,12 @@
       "reuse_label": "导入已有素材",
       "panels": [
         "asset-panel"
-      ]
+      ],
+      "method": {
+        "returns": {
+          "voice": "character-voice"
+        }
+      }
     },
     {
       "id": "voice-assets",
@@ -504,8 +680,18 @@
       "reuse_label": "导入已有素材",
       "panels": [
         "voice-panel",
+        "voice-status",
+        "voice-preview",
+        "voice-request-log",
         "asset-panel"
-      ]
+      ],
+      "panel_areas": {"voice-status": "results", "voice-preview": "results", "voice-request-log": "results", "asset-panel": "results"},
+      "method": {
+        "operation": "speech_generate",
+        "returns": {
+          "audio": "voice-audio"
+        }
+      }
     }
   ]
 }

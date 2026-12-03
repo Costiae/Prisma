@@ -6,7 +6,7 @@ import json
 import sqlite3
 
 
-KINDS = ('project', 'revision', 'source', 'scenario', 'cues', 'prompt', 'script', 'script-draft', 'asset',
+KINDS = ('project', 'revision', 'source', 'scenario', 'cues', 'prompt', 'image-preset', 'script', 'script-draft', 'asset',
          'tool', 'model', 'lora', 'dataset', 'job', 'artifact', 'export', 'pipeline', 'node-version', 'handoff',
          'production-plan', 'production-default', 'production-checkpoint', 'character-design', 'scene-design', 'cg-design', 'work-style')
 

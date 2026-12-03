@@ -17,7 +17,7 @@ from prisma import normalize_scenario
 
 DOCUMENT_KINDS = ('source', 'scenario', 'cues', 'prompt', 'script', 'script-draft', 'revision', 'pipeline', 'node-version',
                   'handoff', 'production-plan', 'production-default', 'production-checkpoint',
-                  'character-design', 'scene-design', 'cg-design', 'work-style')
+                  'character-design', 'scene-design', 'cg-design', 'work-style', 'image-preset')
 MEDIA_TYPES = {
     '.png': 'image', '.jpg': 'image', '.jpeg': 'image', '.webp': 'image',
     '.ogg': 'audio', '.opus': 'audio', '.mp3': 'audio', '.wav': 'audio', '.flac': 'audio',
@@ -279,11 +279,11 @@ class WorkspaceResources:
             metadata['sha256'] = hashlib.file_digest(stream, 'sha256').hexdigest()
         return self.note('asset', path.name, metadata)
 
-    def register_asset(self, name, *, blob=None, artifact=None, origin=None, project=None, generation=None):
+    def register_asset(self, name, *, blob=None, artifact=None, origin=None, project=None, generation=None, links=()):
         name = asset_name(name)
         if (blob is None) == (artifact is None):
             raise ValueError('请提供一个素材文件或生成产物。')
-        links = []
+        links = list(links)
         metadata = dict(name=name, media_type=MEDIA_TYPES[Path(name).suffix.lower()])
         if generation is not None:
             metadata['generation'] = generation

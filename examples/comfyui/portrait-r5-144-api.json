@@ -1,0 +1,202 @@
+{
+  "1": {
+    "inputs": {
+      "ckpt_name": "Prisma\\Anything-V3.0-pruned-fp16.safetensors"
+    },
+    "class_type": "CheckpointLoaderSimple",
+    "_meta": {
+      "title": "Prisma · Anything V3 SD 1.x"
+    }
+  },
+  "2": {
+    "inputs": {
+      "model": [
+        "1",
+        0
+      ],
+      "clip": [
+        "1",
+        1
+      ],
+      "lora_name": "Prisma\\trained\\22b27633395b4c4d\\Prisma_VN_Portrait_Style_R5_144.safetensors",
+      "strength_model": 0.35,
+      "strength_clip": 0.35
+    },
+    "class_type": "LoraLoader",
+    "_meta": {
+      "title": "Prisma VN Portrait Style · R5 144 · strength 0.35"
+    }
+  },
+  "3": {
+    "inputs": {
+      "text": [
+        "11",
+        0
+      ],
+      "clip": [
+        "2",
+        1
+      ]
+    },
+    "class_type": "CLIPTextEncode",
+    "_meta": {
+      "title": "Encode Positive Prompt"
+    }
+  },
+  "4": {
+    "inputs": {
+      "text": [
+        "14",
+        0
+      ],
+      "clip": [
+        "2",
+        1
+      ]
+    },
+    "class_type": "CLIPTextEncode",
+    "_meta": {
+      "title": "Encode Negative Prompt"
+    }
+  },
+  "5": {
+    "inputs": {
+      "width": 512,
+      "height": 896,
+      "batch_size": 1
+    },
+    "class_type": "EmptyLatentImage",
+    "_meta": {
+      "title": "角色立绘尺寸 · 512 × 896"
+    }
+  },
+  "6": {
+    "inputs": {
+      "seed": 314202,
+      "steps": 20,
+      "cfg": 6.5,
+      "sampler_name": "euler_ancestral",
+      "scheduler": "normal",
+      "denoise": 1,
+      "model": [
+        "2",
+        0
+      ],
+      "positive": [
+        "3",
+        0
+      ],
+      "negative": [
+        "4",
+        0
+      ],
+      "latent_image": [
+        "5",
+        0
+      ]
+    },
+    "class_type": "KSampler",
+    "_meta": {
+      "title": "R5 · 20 步 · Euler a · CFG 6.5"
+    }
+  },
+  "7": {
+    "inputs": {
+      "samples": [
+        "6",
+        0
+      ],
+      "vae": [
+        "1",
+        2
+      ]
+    },
+    "class_type": "VAEDecode",
+    "_meta": {
+      "title": "解码立绘"
+    }
+  },
+  "8": {
+    "inputs": {
+      "filename_prefix": "prisma/portraits/r5-144",
+      "images": [
+        "7",
+        0
+      ]
+    },
+    "class_type": "SaveImage",
+    "_meta": {
+      "title": "保存角色立绘"
+    }
+  },
+  "9": {
+    "inputs": {
+      "value": "prismaCel, masterpiece, best quality, solo, one person only, one full-body visual novel character sprite, front-facing idle standing pose, shoulders level, weight balanced, both arms relaxed at sides, hands visible, centered with the whole figure inside the frame, delicate colored outlines, clean line art, crisp flat cel shadows, soft pastel skin tones, vivid balanced colors, plain pale mint background"
+    },
+    "class_type": "PrimitiveStringMultiline",
+    "_meta": {
+      "title": "Positive · Model Tuning"
+    }
+  },
+  "10": {
+    "inputs": {
+      "value": "adult woman, long dark navy hair, green eyes, navy academy coat, white blouse, pleated charcoal skirt, brown ankle boots, calm expression"
+    },
+    "class_type": "PrimitiveStringMultiline",
+    "_meta": {
+      "title": "Positive · Image Requirements"
+    }
+  },
+  "11": {
+    "inputs": {
+      "string_a": [
+        "9",
+        0
+      ],
+      "string_b": [
+        "10",
+        0
+      ],
+      "delimiter": ", "
+    },
+    "class_type": "StringConcatenate",
+    "_meta": {
+      "title": "Compose Positive Prompt"
+    }
+  },
+  "12": {
+    "inputs": {
+      "value": "multiple people, duplicate person, crowd, character sheet, turnaround, lineup, split panel, collage, dynamic pose, arms raised, hands behind head, crossed arms, extra limbs, malformed hands, cropped head, cropped feet, out of frame, photorealistic, painterly, airbrush, glossy, dark cinematic lighting, thick black outlines, text, watermark, frame"
+    },
+    "class_type": "PrimitiveStringMultiline",
+    "_meta": {
+      "title": "Negative · Model Tuning"
+    }
+  },
+  "13": {
+    "inputs": {
+      "value": ""
+    },
+    "class_type": "PrimitiveStringMultiline",
+    "_meta": {
+      "title": "Negative · Image-Specific Constraints"
+    }
+  },
+  "14": {
+    "inputs": {
+      "string_a": [
+        "12",
+        0
+      ],
+      "string_b": [
+        "13",
+        0
+      ],
+      "delimiter": ", "
+    },
+    "class_type": "StringConcatenate",
+    "_meta": {
+      "title": "Compose Negative Prompt"
+    }
+  }
+}

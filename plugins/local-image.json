@@ -4,7 +4,7 @@
   "plugin": {
     "id": "local-image",
     "title": "本地图像与 LoRA",
-    "description": "启用本地模型、训练数据集和 LoRA 训练，并为图像生成提供本地模型来源。"
+    "description": "安装本地底模与工具，导入或训练 LoRA，合成角色立绘提示词并使用本地模型出图。"
   },
   "nodes": [
     {
@@ -31,7 +31,43 @@
         "toolkit-status",
         "image-existing-lora",
         "image-toolchain"
-      ]
+      ],
+      "panel_areas": {"toolkit-status":"results"},
+      "method": {
+        "operation": "image_install",
+        "actions": [
+          "lora_import",
+          "lora_prepare",
+          "lora_export"
+        ],
+        "returns": {
+          "model": "image-model",
+          "lora": "lora"
+        }
+      }
+    },
+    {
+      "id": "local-portrait",
+      "title": "本地角色立绘",
+      "input": "从已通过的角色概览选出角色提示词，并使用本地模型预设。",
+      "output": "选定的角色立绘及其角色版本、提示词、预设、参数和任务记录。",
+      "depends_on": ["character-overview", "models"],
+      "workspace": "portrait-compose",
+      "retry_control": "portrait-run",
+      "required_output": "image",
+      "reuse": ["asset"],
+      "panels": ["portrait-preview-panel"],
+      "panel_areas": {"portrait-preview-panel":"results", "portrait-select":"results"},
+      "steps": [
+        {"id":"compose", "title":"合成提示词", "panel":"portrait-compose", "operation":"image_portrait_prepare"},
+        {"id":"generate", "title":"生成候选", "panel":"portrait-generate", "operation":"image_portrait_generate"},
+        {"id":"select", "title":"选用立绘", "panel":"portrait-select", "operation":"image_portrait_select"}
+      ],
+      "method": {
+        "operation": "image_portrait_generate",
+        "actions": ["image_portrait_prepare", "image_portrait_select"],
+        "returns": {"portrait":"character-portrait"}
+      }
     },
     {
       "id": "dataset",
@@ -46,7 +82,17 @@
       "panels": [
         "toolkit-status",
         "image-dataset-form"
-      ]
+      ],
+      "panel_areas": {"toolkit-status":"results"},
+      "method": {
+        "operation": "dataset_save",
+        "actions": [
+          "dataset_restore"
+        ],
+        "returns": {
+          "dataset": "training-dataset"
+        }
+      }
     },
     {
       "id": "train",
@@ -70,7 +116,14 @@
         "image-train-form",
         "image-results"
       ],
-      "retry_control": "image-train"
+      "panel_areas": {"toolkit-status":"results", "image-results":"results"},
+      "retry_control": "image-train",
+      "method": {
+        "operation": "lora_train",
+        "returns": {
+          "lora": "lora"
+        }
+      }
     }
   ]
 }

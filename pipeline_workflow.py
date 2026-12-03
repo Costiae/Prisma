@@ -12,6 +12,28 @@ def short_text(value, limit, name):
     return value.strip()
 
 
+APPROVED_ASSET_TYPES = {
+    'source': 'documents', 'scenario': 'documents', 'script': 'documents', 'cues': 'documents',
+    'revision': 'documents', 'prompt': 'prompts', 'image-preset': 'prompts',
+    'character-design': 'designs', 'scene-design': 'designs', 'cg-design': 'designs', 'work-style': 'designs',
+    'production-plan': 'designs', 'production-default': 'designs', 'production-checkpoint': 'designs',
+    'model': 'models', 'lora': 'loras', 'dataset': 'datasets', 'export': 'exports', 'job': 'jobs',
+    'tool': 'tools', 'note': 'notes',
+}
+
+
+def approved_asset_category(kind, metadata):
+    if kind == 'artifact':
+        if metadata.get('category') == 'images':
+            return 'images'
+        if metadata.get('category') == 'checkpoints':
+            return 'loras'
+    media = str(metadata.get('media_type') or '').split('/')[0]
+    if kind in ('asset', 'artifact') and media in ('image', 'audio', 'font'):
+        return {'image': 'images', 'audio': 'audio', 'font': 'fonts'}[media]
+    return APPROVED_ASSET_TYPES.get(kind, 'other')
+
+
 class PipelineWorkflow:
     def __init__(self, resources, jobs=None, *, registry=DEFAULT_NODE_REGISTRY, plugins=None):
         self.resources = resources
@@ -254,19 +276,21 @@ class PipelineWorkflow:
                                   for row in records if row['metadata'].get('role') == 'primary']
         return groups
 
-    def approved(self, data):
+    def approved(self, data, *, include_inactive=False):
         """Read the current passed outputs without copying their resources."""
         project = data.get('project_id')
         with self.resources.lock:
-            selected = self.registry.require_id(data['node']) if 'node' in data else None
+            registry = self.plugins.available_registry if include_inactive and self.plugins else self.registry
+            selected = registry.require_id(data['node']) if 'node' in data else None
             self._project(project)
             heads = self._heads(project)
-            entries = {node: self._entry(project, ident) for node, ident in heads.items() if node in self.registry.nodes}
+            entries = {node: self._entry(project, ident) for node, ident in heads.items() if node in registry.nodes}
             items = []
             for node, entry in entries.items():
                 if entry['status'] != 'released' or (selected and node != selected):
                     continue
-                incoming = {source: entries[source]['id'] for source in self.registry.upstream[node]
+                active = node in self.registry.nodes
+                incoming = {source: entries[source]['id'] for source in self.registry.upstream.get(node, [])
                             if source in entries and entries[source]['status'] == 'released'}
                 references = {(ref['kind'], ref['id']): ref for ref in entry['references']}
                 for ref in entry['references']:
@@ -274,12 +298,35 @@ class PipelineWorkflow:
                         revision = self.library.get('revision', ref['id'])['metadata']
                         for name, ident in revision.get('assets', {}).items():
                             references.setdefault(('asset', ident), {'kind': 'asset', 'id': ident, 'label': name})
-                items.append({**entry, 'title': self.registry.nodes[node].title,
-                              'needs_review': not self._fresh(entry, self._resolve(node, incoming, entry)),
+                items.append({**entry, 'title': registry.nodes[node].title, 'active': active,
+                              'needs_review': active and not self._fresh(entry, self._resolve(node, incoming, entry)),
                               'references': list(references.values()),
-                              'content': entry['content'] if selected else entry['content'][:240]})
+                              'content': entry['content'] if selected or (include_inactive and not references) else entry['content'][:240]})
         items.sort(key=lambda item: (item['updated'], item['node']), reverse=True)
         return {'project_id': project, 'items': items}
+
+    def approved_assets(self, data):
+        result = self.approved(data, include_inactive=True)
+        assets = {}
+        for entry in result['items']:
+            origin = {key: entry[key] for key in ('node', 'title', 'active', 'needs_review', 'updated')}
+            origin['version'] = entry['id']
+            references = entry['references'] or [{'kind': 'note', 'id': entry['id'], 'label': entry['title']}]
+            for ref in references:
+                key = (ref['kind'], ref['id'])
+                if key not in assets:
+                    try:
+                        record = self.library.get(*key) if ref['kind'] != 'note' else {}
+                    except FileNotFoundError:
+                        record = {'available': False}
+                    label = ref.get('label') or record.get('label') or ref['id']
+                    item = {**ref, 'label': label, 'category': approved_asset_category(ref['kind'], record.get('metadata', {})),
+                            'available': record.get('available'), 'origins': []}
+                    if ref['kind'] == 'note':
+                        item['content'] = entry['content']
+                    assets[key] = item
+                assets[key]['origins'].append(origin)
+        return {'project_id': result['project_id'], 'items': list(assets.values())}
 
     def reusable(self, data):
         project = data.get('project_id')
@@ -382,6 +429,21 @@ class PipelineWorkflow:
         raise ValueError('此节点的产物请通过当前项目版本或资源引用提交。')
 
     def _check_image_result(self, project, node, references, resolution):
+        if node == 'local-portrait':
+            characters = set()
+            for ref in references:
+                if ref['kind'] != 'asset':
+                    raise ValueError('请在本节点选用立绘候选后通过。')
+                asset = self.library.get('asset', ref['id'])
+                origin = asset['metadata'].get('generation', {})
+                if (asset['project_id'] != project or origin.get('pipeline_node') != node
+                        or origin.get('inputs') != resolution['received']):
+                    raise ValueError('立绘须来自本节点和当前上游版本。请重新合成并生成。')
+                character = origin.get('character_id')
+                if not character or character in characters:
+                    raise ValueError('每个角色请选择一张基准立绘。')
+                characters.add(character)
+            return
         if node not in ('generation', 'background-generation'):
             return
         model = next(port for port in resolution['ports'] if port['id'] == 'model')

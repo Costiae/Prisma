@@ -42,14 +42,15 @@ class NodeInput:
     sources: tuple[str, ...]
     title: str | None = None
     required: bool = True
+    type: str | None = None
 
     @classmethod
     def parse(cls, data):
-        if not isinstance(data, dict) or data.keys() - {'id', 'sources', 'title', 'required'}:
+        if not isinstance(data, dict) or data.keys() - {'id', 'sources', 'title', 'required', 'type'}:
             raise ValueError('输入口须包含 ID 和来源列表。')
         if not isinstance(data.get('sources'), list):
             raise ValueError('输入口来源须为列表。')
-        return cls(data.get('id'), tuple(data['sources']), data.get('title'), data.get('required', True))
+        return cls(data.get('id'), tuple(data['sources']), data.get('title'), data.get('required', True), data.get('type'))
 
     def __post_init__(self):
         if not is_slug(self.id) or not self.sources or not all(is_slug(source) for source in self.sources):
@@ -58,6 +59,63 @@ class NodeInput:
             raise ValueError(f'输入口 {self.id} 的来源重复或必填设置无效。')
         if self.title is not None and (not isinstance(self.title, str) or not self.title.strip()):
             raise ValueError(f'输入口 {self.id} 的名称须为非空文本。')
+        if self.type is not None and not is_slug(self.type):
+            raise ValueError(f'输入口 {self.id} 的类型无效。')
+
+
+@dataclass(frozen=True, slots=True)
+class NodeMethod:
+    operation: str | None = None
+    actions: tuple[str, ...] = ()
+    returns: tuple[tuple[str, str], ...] = (('result', 'node-result'),)
+    bindings: tuple[tuple[str, str, str, str], ...] = ()
+
+    @property
+    def operations(self):
+        return (self.operation, *self.actions) if self.operation else self.actions
+
+    @classmethod
+    def parse(cls, data):
+        if not isinstance(data, dict) or data.keys() - {'operation', 'actions', 'returns', 'bindings'}:
+            raise ValueError('方法定义须声明操作和返回项。')
+        operation = data.get('operation')
+        actions = data.get('actions', [])
+        returns = data.get('returns', {})
+        bindings = data.get('bindings', {})
+        if not isinstance(actions, list) or not isinstance(returns, dict) or not returns:
+            raise ValueError('方法动作须为列表，返回项须为非空的名称类型映射。')
+        if not isinstance(bindings, dict) or (bindings and not operation) or any(
+                not isinstance(binding, dict) or binding.keys() != {'port', 'kind', 'field'}
+                or not is_slug(binding['port']) or binding['kind'] not in REFERENCE_KINDS
+                or not isinstance(binding['field'], str) or not binding['field']
+                for binding in bindings.values()):
+            raise ValueError('方法参数绑定须包含有效的输入口、资源类别和字段。')
+        method = cls(operation, tuple(actions), tuple(returns.items()), tuple(
+            (arg, binding['port'], binding['kind'], binding['field']) for arg, binding in bindings.items()))
+        if ('operation' in data and not operation) or any(
+                not isinstance(name, str) or not re.fullmatch(r'[a-z][a-z0-9_]*', name)
+                for name in method.operations):
+            raise ValueError('方法操作名称须为 MCP 工具名。')
+        if len(set(method.operations)) != len(method.operations) or not all(
+                is_slug(name) and is_slug(value) for name, value in method.returns):
+            raise ValueError('方法动作重复或返回项名称或类型无效。')
+        return method
+
+
+@dataclass(frozen=True, slots=True)
+class NodeStep:
+    id: str
+    title: str
+    panel: str
+    operation: str | None = None
+
+    @classmethod
+    def parse(cls, value):
+        if (not isinstance(value, dict) or value.keys() - {'id', 'title', 'panel', 'operation'}
+                or not is_slug(value.get('id')) or not is_slug(value.get('panel'))
+                or not isinstance(value.get('title'), str) or not value['title'].strip()):
+            raise ValueError('子步骤须声明有效的 ID、名称和面板。')
+        return cls(**value)
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -69,7 +127,10 @@ class MetaNode:
     kind: str = 'live'
     depends_on: tuple[NodeDependency, ...] = ()
     input_ports: tuple[NodeInput, ...] = ()
+    method: NodeMethod = NodeMethod()
     panels: tuple[str, ...] = ()
+    steps: tuple[NodeStep, ...] = ()
+    panel_areas: tuple[tuple[str, str], ...] = ()
     reuse: tuple[str, ...] = DEFAULT_REUSE
     workspace: str | None = None
     work_label: str | None = None
@@ -91,7 +152,7 @@ class MetaNode:
         if missing := {'id', 'title', 'input', 'output'} - definition.keys():
             raise ValueError(f'缺少节点字段：{", ".join(sorted(missing))}。')
         data = dict(definition)
-        for field in ('depends_on', 'input_ports', 'panels', 'reuse'):
+        for field in ('depends_on', 'input_ports', 'panels', 'steps', 'reuse'):
             if field in data:
                 if not isinstance(data[field], list):
                     raise ValueError(f'{field} 须为列表。')
@@ -100,6 +161,14 @@ class MetaNode:
             data['depends_on'] = tuple(NodeDependency.parse(value) for value in data['depends_on'])
         if 'input_ports' in data:
             data['input_ports'] = tuple(NodeInput.parse(value) for value in data['input_ports'])
+        if 'method' in data:
+            data['method'] = NodeMethod.parse(data['method'])
+        if 'steps' in data:
+            data['steps'] = tuple(NodeStep.parse(value) for value in data['steps'])
+        if 'panel_areas' in data:
+            if not isinstance(data['panel_areas'], dict):
+                raise ValueError('panel_areas 须按面板 ID 声明所在区域。')
+            data['panel_areas'] = tuple(data['panel_areas'].items())
         return cls(**data)
 
     def __post_init__(self):
@@ -123,8 +192,19 @@ class MetaNode:
             raise ValueError(f'{self.id} 的节点依赖无效。')
         if not isinstance(self.input_ports, tuple) or not all(isinstance(port, NodeInput) for port in self.input_ports):
             raise ValueError(f'{self.id} 的输入口无效。')
+        if not isinstance(self.method, NodeMethod):
+            raise ValueError(f'{self.id} 的方法定义无效。')
         if not isinstance(self.panels, tuple) or not all(is_slug(panel) for panel in self.panels):
             raise ValueError(f'{self.id} 的工具面板须为锚点 ID。')
+        if (not isinstance(self.steps, tuple) or any(not isinstance(step, NodeStep) for step in self.steps)
+                or len({step.id for step in self.steps}) != len(self.steps)
+                or len({*self.panels, *(step.panel for step in self.steps)}) != len(self.panels) + len(self.steps)
+                or any(step.operation is not None and step.operation not in self.method.operations for step in self.steps)):
+            raise ValueError(f'{self.id} 的子步骤 ID 或面板无效或重复。')
+        known_panels = {*self.panels, *(step.panel for step in self.steps)}
+        if any(panel not in known_panels or area not in ('parameters', 'results', 'wide')
+               for panel, area in self.panel_areas):
+            raise ValueError(f'{self.id} 的面板区域必须指向已登记的面板。')
         if not isinstance(self.reuse, tuple) or any(kind not in REFERENCE_KINDS for kind in self.reuse):
             raise ValueError(f'{self.id} 含有无效的可复用产物类别。')
         if self.snapshot is not None and self.snapshot not in tuple(SNAPSHOT_KINDS):
@@ -138,17 +218,23 @@ class MetaNode:
         if self.required_output != 'image':
             return True
         metadata = record['metadata']
+        media_type = metadata.get('media_type', '')
         return record['available'] is True and (
-            record['kind'] == 'asset' and metadata.get('media_type', '').startswith('image/')
+            record['kind'] == 'asset' and (media_type == 'image' or media_type.startswith('image/'))
             or record['kind'] == 'artifact' and metadata.get('category') == 'images')
 
     def describe(self):
         """Project a node definition into the existing WebUI/MCP JSON format."""
         data = {field.name: getattr(self, field.name) for field in fields(MetaNode)
-                if field.name != 'input_ports' and getattr(self, field.name) is not None}
+                if field.name not in ('input_ports', 'method', 'steps', 'panel_areas') and getattr(self, field.name) is not None}
         data['depends_on'] = [dict(node=edge.source, feedback=True) if edge.feedback else edge.source
                               for edge in self.depends_on]
         data['panels'] = list(self.panels)
+        if self.panel_areas:
+            data['panel_areas'] = dict(self.panel_areas)
+        if self.steps:
+            data['steps'] = [dict(id=step.id, title=step.title, panel=step.panel, operation=step.operation)
+                             for step in self.steps]
         data['reuse'] = list(self.reuse)
         return data
 
@@ -172,14 +258,23 @@ class NodeRegistry:
         self.required_upstream = {node: [] for node in self.nodes}
         self.forward = {node: [] for node in self.nodes}
         self.ports = {}
+        self.operations = {}
         edges = {}
         inactive = set(inactive)
         for node in self.nodes.values():
+            for operation in node.method.operations:
+                self.operations.setdefault(operation, []).append(node.id)
             ports = (*node.input_ports, *(NodeInput(edge.source, (edge.source,)) for edge in node.depends_on
                                            if not edge.feedback))
             if len({port.id for port in ports}) != len(ports):
                 raise ValueError(f'{node.id} 有重复的输入口。')
             self.ports[node.id] = ports
+            if any(port not in {item.id for item in ports} for _, port, _, _ in node.method.bindings):
+                raise ValueError(f'{node.id} 的方法参数绑定引用了未知的输入口。')
+            for port in ports:
+                for source in port.sources:
+                    if port.type and source in self.nodes and port.type not in dict(self.nodes[source].method.returns).values():
+                        raise ValueError(f'{source} 的返回类型与 {node.id}.{port.id} 所需的 {port.type} 不兼容。')
             feeds = [(source, False, port.id) for port in ports for source in port.sources]
             feeds.extend((edge.source, True, None) for edge in node.depends_on if edge.feedback)
             for source, feedback, port_id in feeds:
@@ -213,13 +308,23 @@ class NodeRegistry:
                     remaining.append(successor)
         if visited != len(degree):
             raise ValueError('节点依赖存在环。请修正依赖，或将有意的回流边标记为 feedback。')
-        self.roadmap = {'nodes': [dict(node.describe(), input_ports=self.describe_ports(node.id))
-                                  for node in self.nodes.values()], 'edges': list(edges.values())}
+        self.roadmap = {'nodes': [self.describe_node(node) for node in self.nodes.values()],
+                        'edges': list(edges.values())}
+
+    def describe_node(self, node):
+        parameters = self.describe_ports(node.id)
+        return dict(node.describe(), input_ports=parameters,
+                    method={'operation': node.method.operation, 'actions': list(node.method.actions),
+                            'parameters': parameters, 'returns': dict(node.method.returns),
+                            'bindings': {arg: {'port': port, 'kind': kind, 'field': field}
+                                         for arg, port, kind, field in node.method.bindings}})
 
     def describe_ports(self, node):
         return [{'id': port.id, 'title': port.title or (
                     self.nodes[port.sources[0]].title if port.sources[0] in self.nodes else port.id),
-                 'required': port.required, 'sources': [source for source in port.sources if source in self.nodes]}
+                 'required': port.required, 'sources': [source for source in port.sources if source in self.nodes],
+                 'type': port.type or (self.nodes[port.sources[0]].method.returns[0][1]
+                                       if port.sources[0] in self.nodes else 'node-result')}
                 for port in self.ports[node]]
 
     def require_id(self, value):

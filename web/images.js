@@ -589,13 +589,16 @@
   async function submitJob(route, data) {
     submitting = true;
     const background = route === '/generate' && inBackgroundNode();
-    const node = route === '/generate' ? 'generation' : route === '/train' ? 'train' : null;
+    const node = route === '/generate' ? 'generation' : route === '/train' ? 'train' : route === '/install' ? 'models' : null;
     const project = openProject?.id;
     if (background) reportNodeOutput('background-generation', {pending: true});
     else if (node) reportNodeOutput(node, {pending: true});
     controls();
     try {
-      const job = await json(route, data);
+      const job = node && project
+        ? await (await requestNodeMethod(background ? 'background-generation' : node,
+          {...data, project_id: project}, undefined, `${api}${route}`)).json()
+        : await json(route, data);
       if (project !== openProject?.id) return;
       activeJob = activeState(job) ? job.id : null;
       currentJob = job.id;
@@ -697,8 +700,10 @@
       if (!scene) return report('请先生成或导入 Scenario。', true);
       const kind = action.value === 'background' ? 'background' : action.value === 'show' ? 'sprite' : 'cg';
       const line = selectedLine?.scene === scene.id && selectedLine.index <= scene.lines.length ? selectedLine.index : 1;
-      const response = await request('/api/asset-prompt', {scenario: document, scene: scene.id, kind,
-        line, brief: value('prompt').trim().slice(0, 3000), config: projectConfig(), ...projectScope()});
+      const data = {scenario: document, scene: scene.id, kind,
+        line, brief: value('prompt').trim().slice(0, 3000), config: projectConfig(), ...projectScope()};
+      const response = project ? await requestNodeMethod('prompt', data, undefined, '/api/asset-prompt')
+        : await request('/api/asset-prompt', data);
       const result = await response.json();
       if (project !== openProject?.id) return;
       selectedPrompt = result.prompt_id;
@@ -1126,7 +1131,8 @@
     }
     backgroundStatus.textContent = '正在载入提示词…';
     try {
-      const response = await request('/api/scenario/background-prompt', {project_id: project, id});
+      const response = await requestNodeMethod('background-generation', {project_id: project, id},
+        'scenario_background_prompt', '/api/scenario/background-prompt');
       const result = await response.json();
       if (openProject?.id !== project || !inBackgroundNode() || backgroundScene.value !== id) return;
       backgroundPrompt = selectedPrompt = result.prompt_id;

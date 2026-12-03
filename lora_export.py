@@ -169,9 +169,9 @@ def main():
     selection.add_argument('--lora', action='append', help='Catalog LoRA ID. Repeat to include multiple checkpoints.')
     selection.add_argument('--all', action='store_true', help='Include all checkpoints visible in the catalog.')
     args = parser.parse_args()
-    images = ImageToolkit(Path(__file__).resolve().parent, workspace=args.image_workspace)
-    ids = list(images.loras()) if args.all else args.lora
     try:
+        images = ImageToolkit(Path(__file__).resolve().parent, workspace=args.image_workspace)
+        ids = list(images.loras()) if args.all else args.lora
         counts = export_archive(images, ids, args.output)
         images.record_export(secrets.token_hex(8), args.output.resolve(), 'lora',
                              links=[('includes', 'lora', item) for item in ids], metadata=counts)

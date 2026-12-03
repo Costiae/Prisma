@@ -2,7 +2,7 @@
 
 图像工作目录默认为 `build/prisma-images/`，也可以用 `--image-workspace` 指定其他位置。训练任务的权重保存在 `jobs/<任务 ID>/checkpoints/`，数据集保存在 `datasets/<数据集 ID>/`，手动导入的 SD 1.x LoRA 保存在 `loras/`。
 
-Anything V3 推理和训练共用模型查找顺序。Prisma 先查工作目录的 `models/`，再查 `PRISMA_MEDIA_HOME` 指定的共享目录。已有共享模型时保留原位置即可。新设备可以安装同一底模，或把已有文件放到其中一个位置。导出清单记录底模文件名、来源和可用的 SHA-256。
+Anything V3 推理和训练共用模型查找顺序。Prisma 先查插件配置的 `models_dir`，默认为工作目录的 `models/`。如设置了 `legacy_media_dir` 或兼容环境变量 `PRISMA_MEDIA_HOME`，再查该目录下的同名文件。导出清单记录底模文件名、来源和可用的 SHA-256。[本地插件路径配置](local-image-plugin.md)
 
 ## 按需导出
 
@@ -22,7 +22,7 @@ python lora_export.py transfer.zip --all
 ## 在另一台机器上使用
 
 1. 在目标设备准备 Prisma 代码并解压 ZIP 到一个新目录。
-2. 用 `python webui.py --image-workspace <解压目录>` 启动。若设备已在共享目录安装底模，启动前把 `PRISMA_MEDIA_HOME` 指向该目录。否则使用工具箱安装模型和训练环境。
+2. 用 `python webui.py --image-workspace <解压目录>` 启动并启用「本地图像与 LoRA」。如已有底模，启动前可用插件配置的 `models_dir` 指向它所在的目录。否则在「本地模型与工具」安装模型和训练环境。
 3. 在图像工作室选择已有 LoRA，按 `manifest.json` 的 `strength` 设置推理权重。续训 SD 1.x 或 SDXL 时，按 `workspace_id` 和 `dataset_id` 选择起点权重和数据集，再从历史任务读取训练参数。归档中的原命令和 TOML 用于查看历史参数，其中可能保留旧设备路径。Prisma 提交新训练时会根据当前工作目录生成配置。
 
 续训从选定的 LoRA 权重开始，优化器状态会重新建立。导出 ZIP 可以存到另一块盘或外置存储，迁移结束后可按需清理该 ZIP。
