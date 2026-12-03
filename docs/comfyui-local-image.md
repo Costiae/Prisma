@@ -32,6 +32,14 @@ python examples/comfyui/build_portrait_workflow.py `
 
 将输出路径传给 ComfyUI MCP 的 `validate_workflow` 和 `run_workflow`。Seed 与候选数量来自调用方计划；不需要固定 Seed 时，先指定本次要记录的 Seed。四个提示词文件和每次输出图放在 `build/`，属于本机工作数据，不提交到版本库。
 
-ComfyUI API JSON 是给 API 提交的图结构，MCP `run_workflow` 会直接执行它，但不会装进桌面画布。要查看或编辑 Graph，请在 ComfyUI 选择 **Menu → File → Open**，打开 UI 文件，然后点 **Fit View**。Prisma 自身 WebUI/MCP 目前仍通过 stable-diffusion.cpp 执行原节点；ComfyUI MCP 是独立的工作流提交入口，不会被 Prisma 服务内部调用。该迁移先让同一模型和 R5 预设可在 ComfyUI 上独立运行。
+ComfyUI API JSON 是给 API 提交的图结构，MCP `run_workflow` 会直接执行它，但不会装进桌面画布。要查看或编辑 Graph，请在 ComfyUI 选择 **Menu → File → Open**，打开 UI 文件，然后点 **Fit View**。原有「本地角色立绘」仍沿用已安装的本地推理工具。ComfyUI MCP 可独立执行示例。项目也可通过立绘 Group 调用本机 ComfyUI 并登记候选。
 
 2026-11-27 已在这台 RTX 2060 6 GB 设备上成功运行一张 512 × 896 测试立绘：R5-144 LoRA、0.35 强度、20 步、Euler a、CFG 6.5、Seed 314202。该次输出位于本机 `build/comfyui-r5-test-output/`，只作为 ComfyUI 冒烟产物，没有登记进 Prisma 的素材数据库或审核节点。ComfyUI MCP 负责独立执行工作流；Prisma 自身的 WebUI/MCP 仍记录 Prisma 项目节点、输入版本、任务及审核结果。
+
+## Prisma 立绘 Group
+
+1. 在插件管理启用「ComfyUI 连接器」。地址默认使用 `http://127.0.0.1:8188`。填写 ComfyUI 模型列表中的 checkpoint 名称，LoRA 可留空。配置保存在当前工作区，两者的实际文件由 ComfyUI 管理。
+2. 在「项目工作流」载入立绘 Group 模板。通过角色概览和「ComfyUI 立绘模型」。在线 Group 使用另行配置并通过的在线模型。
+3. 打开对应 Group。通过合成方案后再运行生成。候选返回后可在选用节点预览、选图并审核。公开输出的立绘可被下游立绘差分节点选用。
+
+MCP 可用 `plugin_set_enabled` 和 `plugin_save_settings` 配置 `comfyui`，用 `pipeline_graph_save` 采用 `portrait-review`。通过 `pipeline_group_next` 和 `pipeline_group_step` 查看或运行下一步，再通过 `image_job` 查看候选、版本与外部任务 ID。提示词、模型名称和采样参数来自已通过方案。连接器使用 ComfyUI 的本机 HTTP API。[ComfyUI API 路由](https://docs.comfy.org/development/comfyui-server/comms_routes)

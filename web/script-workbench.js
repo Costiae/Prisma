@@ -49,6 +49,7 @@
     const hasAsset = !['hide', 'stop'].includes(kind);
     get('actor-row').hidden = !['show', 'hide'].includes(kind);
     get('asset-row').hidden = !hasAsset;
+    get('loop-row').hidden = kind !== 'music';
     const names = [...uploads.keys()].filter((name) => (image ? imageExtensions : audioExtensions).test(name));
     get('asset').replaceChildren(new Option('选择素材', ''), ...names.map((name) => new Option(name, name)));
     if (names.includes(preferred)) get('asset').value = preferred;
@@ -63,6 +64,9 @@
   function describe(cue) {
     const [kind, value] = Object.entries(cue)[0];
     if (kind === 'music' && value === null) return actions.stop;
+    if (kind === 'music' && typeof value === 'object') {
+      return `${actions.music} · ${value.file} · ${value.loop ? '循环' : '只播放一次'}`;
+    }
     return `${actions[kind]} · ${kind === 'show' ? `${value.actor} / ${value.file}` : value}`;
   }
 
@@ -75,6 +79,7 @@
     get('replace').replaceChildren(new Option('新增动作', ''),
       ...(point?.cues || []).map((cue, position) => new Option(describe(cue), String(position))));
     get('actor').value = point?.speaker || '';
+    get('loop').value = '';
     const code = get('code');
     code.querySelector('[aria-current]')?.removeAttribute('aria-current');
     const marker = point && code.querySelector(`[data-point="${index}"]`);
@@ -158,7 +163,9 @@
     const [kind, current] = Object.entries(point.cues[Number(index)])[0];
     get('action').value = kind === 'music' && current === null ? 'stop' : kind;
     if (kind === 'show' || kind === 'hide') get('actor').value = kind === 'show' ? current.actor : current;
-    updateForm(kind === 'show' ? current.file : current);
+    const timedMusic = kind === 'music' && current && typeof current === 'object';
+    get('loop').value = timedMusic ? (current.loop ? 'loop' : 'noloop') : '';
+    updateForm(kind === 'show' || timedMusic ? current.file : current);
   };
 
   get('bind').onsubmit = async (event) => {
@@ -170,15 +177,17 @@
     const actor = value('actor').trim();
     if (!get('asset-row').hidden && !file) return status('请选择素材。', true);
     if (!get('actor-row').hidden && !actor) return status('请填写角色名。', true);
+    const playback = value('loop');
     const cue = kind === 'show' ? {show: {actor, file}} : kind === 'hide' ? {hide: actor}
-      : kind === 'stop' ? {music: null} : {[kind]: file};
+      : kind === 'stop' ? {music: null} : kind === 'music' && playback
+        ? {music: {file, loop: playback === 'loop'}} : {[kind]: file};
     const selected = Number(value('point'));
     running = true;
     updateForm();
     try {
       const data = {...submitted, cue, scene: point.scene, index: point.index,
         line_id: point.id || undefined, replace: value('replace') === '' ? undefined : Number(value('replace'))};
-      const response = data.project_id ? await requestNodeMethod('cues', data, undefined, '/api/script/bind')
+      const response = data.project_id ? await requestNodeMethod('cues', data, 'script_bind', '/api/script/bind')
         : await request('/api/script/bind', data);
       const result = await response.json();
       if (JSON.stringify(submitted) !== JSON.stringify(input())) return;

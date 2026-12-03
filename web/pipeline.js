@@ -1,11 +1,11 @@
-(() => {
+const requestNodeMethod = (() => {
   const kinds = {live: '已接通', partial: '手动处理', plan: '尚未接入', reference: '参考输入'};
   const nodeStateLabels = {unfinished: '未完成', waiting_upstream: '等待上游', waiting_processing: '等待处理',
     processing: '处理中', waiting_review: '等待审核', released: '已通过', skipped: '被跳过'};
   const resourceNames = {source: '原文', scenario: '剧本', cues: '演出', prompt: '提示词',
     asset: '素材', job: '任务', artifact: '产物', model: '模型', lora: 'LoRA',
     dataset: '数据集', revision: '项目版本', export: '导出', tool: '工具', script: '脚本',
-    'work-style': '作品风格', 'scene-design': '场景背景', 'character-design': '角色'};
+    'work-style': '作品风格', 'scene-design': '场景背景', 'character-design': '角色', 'chapter-brief': '章节梗概'};
   let state;
   let catalog = [];
   let catalogKey = '';
@@ -32,6 +32,17 @@
   const viewport = graph.parentElement;
   const stageView = field('pipeline-stage');
   const tools = field('stage-tools');
+  const resultPanels = field('stage-result-panels');
+  const runtimeForm = field('stage-runtime-form');
+  const workflowDialog = field('workflow-dialog');
+  let runtimeFormKey = '';
+  let runtimeDetailKey = '';
+  let candidateKey = '';
+  let groupStepBusy = false;
+  let workflowProject, workflowVersion, workflowPreview;
+  let workflowRequest = 0;
+  const hasGenericMethod = (definition) => definition?.method?.operation
+    && !definition.panels?.length && !definition.steps?.length;
   let startNode = '';
   let locateOnEntry = true;
   const zoomLevels = [0.75, 0.9, 1, 1.15, 1.3, 1.5];
@@ -45,12 +56,14 @@
 
   const selected = () => selectedNode;
   const head = (node) => state?.nodes[node];
+  const published = (node) => state?.published?.[node];
   const stageTitle = (node) => ({raw: '原文', scenario: '剧本 Scenario'})[node] || nodesById.get(node)?.title || node;
   const draftKey = () => `${openProject?.id}/${selected()}`;
   const incoming = (node) => state?.roadmap.edges.filter((edge) => edge.target === node) || [];
-  const outgoing = (node) => state?.roadmap.edges.filter((edge) => edge.source === node) || [];
+  const outgoing = (node) => (state?.roadmap.edges.filter((edge) => edge.source === node) || [])
+    .filter((edge) => nodesById.get(node)?.parent_group || !nodesById.get(edge.target)?.parent_group);
   const release = (edge) => {
-    const item = head(edge.source);
+    const item = published(edge.source);
     return item?.status === 'released' && selectedInputs(edge.target).received[edge.source] === item.id ? item : null;
   };
 
@@ -62,18 +75,30 @@
     }));
     const received = Object.fromEntries(incoming(node).filter((edge) => edge.feedback && status?.received[edge.source])
       .map((edge) => [edge.source, status.received[edge.source]]));
+    const bindings = {};
     for (const port of ports) {
-      if (port.selected) received[port.selected] = port.available[port.selected];
+      const option = port.options?.[port.selected];
+      if (option) {
+        const version = port.available[port.selected];
+        received[option.source] = version;
+        bindings[port.id] = {...option, version};
+      }
     }
-    return {ports, received, missing: ports.filter((port) => port.required && !port.selected)};
+    return {ports, received, bindings, missing: ports.filter((port) => port.required && !port.selected)};
   }
 
   function inputVersionsChanged(node, item = head(node)) {
     if (!item) return false;
-    const current = selectedInputs(node).received;
+    const {received, bindings} = selectedInputs(node);
     const previous = item.inputs || {};
-    return Object.keys(previous).length !== Object.keys(current).length
-      || Object.entries(current).some(([source, id]) => previous[source] !== id);
+    return Object.keys(previous).length !== Object.keys(received).length
+      || Object.entries(received).some(([source, id]) => previous[source] !== id)
+      || (item.input_bindings && !sameBindings(item.input_bindings, bindings));
+  }
+
+  function sameBindings(left, right) {
+    return Object.keys(left).length === Object.keys(right).length && Object.entries(right).every(([port, binding]) =>
+      left[port]?.source === binding.source && left[port]?.output === binding.output && left[port]?.version === binding.version);
   }
 
   function nodeStatus(node) {
@@ -91,7 +116,7 @@
       (resource && !version?.references.some((ref) => resourceKey(ref) === resourceKey(resource)))
       || (draft().content.trim() && draft().content.trim() !== (version?.content || ''))
       || (node === 'prompt' && field('image-prompt').value.trim() && version?.status !== 'released'));
-    if (local?.reference || local?.captureProject || local?.output || selectedDraft
+    if (local?.reference || local?.references?.length || local?.captureProject || local?.output || selectedDraft
         || (!head(node) && readySnapshot(node))) return 'waiting_review';
     if (stored === 'released' && inputChoices.has(`${openProject?.id}/${node}`) && inputVersionsChanged(node)) {
       return 'waiting_processing';
@@ -313,7 +338,7 @@
         if (project !== openProject?.id || !confirm(`将「${entry.title}」退回修改？当前结果会停止向下游传递。`)) return;
         retry.disabled = true;
         try {
-          await request('/api/pipeline/action', {project_id: project, node: entry.node, decision: 'withdraw', base: entry.id});
+          await request('/api/pipeline/action', {project_id: project, node: entry.node, decision: 'withdraw', base: entry.current_version || entry.id});
           if (project === openProject?.id) {
             await refreshApproved();
             refresh();
@@ -430,10 +455,15 @@
   function mountRoadmap() {
     const signature = JSON.stringify(state.roadmap);
     if (signature === mountedRoadmap) return;
-    const {nodes, edges} = state.roadmap;
+    const nodes = state.roadmap.nodes.filter((item) => !item.parent_group);
+    const roots = new Set(nodes.map((item) => item.id));
+    const edges = state.roadmap.edges.filter((edge) => roots.has(edge.source) && roots.has(edge.target));
+    field('flow-empty').hidden = Boolean(nodes.length);
+    pipeline.querySelector('.flow-workbench').hidden = !nodes.length;
+    for (const id of ['flow-list-toggle', 'flow-locate', 'flow-zoom-out', 'flow-zoom-in']) field(id).disabled = !nodes.length;
     syncNodeNavigation(nodes);
-    const layout = layoutRoadmap(state.roadmap);
-    nodesById = new Map(nodes.map((node) => [node.id, node]));
+    const layout = layoutRoadmap({nodes, edges});
+    nodesById = new Map(state.roadmap.nodes.map((node) => [node.id, node]));
     startNode = nodesById.has('raw') ? 'raw'
       : nodes.find(({id}) => !edges.some((edge) => edge.target === id && !edge.feedback))?.id || '';
     const svg = pipeline.querySelector('.flow-edges');
@@ -541,8 +571,9 @@
       start.href = `#stage-${startNode}`;
       start.textContent = startNode === 'raw' ? raw.value.trim() ? '审核原文' : '录入原文' : `打开${stageTitle(startNode)}`;
       const shortcuts = field('flow-shortcuts');
-      const targets = state.roadmap.nodes.filter((node) => node.id !== startNode && node.kind !== 'plan'
-        && node.panels?.length && ['waiting_review', 'waiting_processing'].includes(nodeStatus(node.id)));
+      const targets = state.roadmap.nodes.filter((node) => !node.parent_group && node.id !== startNode && node.kind !== 'plan'
+        && (node.panels?.length || node.steps?.length || hasGenericMethod(node))
+        && ['waiting_review', 'waiting_processing'].includes(nodeStatus(node.id)));
       const signature = targets.map((node) => node.id).join(',');
       if (shortcuts.dataset.targets !== signature) {
         shortcuts.dataset.targets = signature;
@@ -657,14 +688,17 @@
     const inputs = selectedInputs(node.id);
     const missing = inputs.missing.map((port) => port.title);
     const blocked = field('stage-blocked');
-    const blockedKey = node.id + ':' + missing.join(',') + ':' + inputs.missing.flatMap((port) => port.sources).join(',');
-    blocked.hidden = !missing.length;
+    const unavailable = node.available === false;
+    const blockedKey = [node.id, unavailable, missing, inputs.missing.flatMap((port) => port.sources)].join(':');
+    blocked.hidden = !missing.length && !unavailable;
     if (blocked.dataset.key !== blockedKey) {
       blocked.dataset.key = blockedKey;
-      const title = node.id === 'scenario' ? '先通过原文，才能生成或导入剧本。'
+      const title = unavailable ? '所需的节点类型版本不可用。请在插件管理中启用或恢复对应版本。'
+        : node.id === 'scenario' ? '先通过原文，才能生成或导入剧本。'
         : `还需要${missing.join('、')}。`;
       const links = element('div', '', 'stage-table-links');
-      for (const source of new Set(inputs.missing.flatMap((port) => port.sources))) {
+      for (const source of new Set(inputs.missing.flatMap((port) =>
+        port.sources.map((option) => port.options?.[option]?.source || option)))) {
         const link = stageLink(source);
         link.textContent = `去${stageTitle(source)}节点`;
         links.append(link);
@@ -701,7 +735,7 @@
       links.replaceChildren(...delivered.map(stageLink));
     }
     stageView.dataset.taskState = status;
-    field('stage-task-tools').hidden = Boolean(missing.length);
+    field('stage-task-tools').hidden = unavailable || Boolean(missing.length);
     field('stage-task-output').hidden = Boolean(missing.length && !head(node.id));
     field('stage-pass').classList.toggle('primary', status === 'waiting_review' && passable);
     if (node.id === 'scenario') {
@@ -771,10 +805,10 @@
     const svg = svgElement('svg', {class: 'flow-edges stage-mini-edges',
       viewBox: `0 0 ${width} ${height}`, 'aria-hidden': 'true'});
     const defs = svgElement('defs');
-    for (const [id, fill] of [['stage-arrow-live', '#246042'], ['stage-arrow-plan', '#78828E']]) {
+    for (const [id, style] of [['stage-arrow-live', 'edge-arrow-released'], ['stage-arrow-plan', 'edge-arrow-pending']]) {
       const marker = svgElement('marker', {id, markerUnits: 'userSpaceOnUse', markerWidth: 10, markerHeight: 10,
         refX: 9, refY: 5, orient: 'auto'});
-      marker.append(svgElement('path', {fill, d: 'M0 0 L10 5 L0 10 Z'}));
+      marker.append(svgElement('path', {class: style, d: 'M0 0 L10 5 L0 10 Z'}));
       defs.append(marker);
     }
     svg.append(defs);
@@ -841,7 +875,11 @@
 
   function renderInputs(node) {
     const inputs = selectedInputs(node);
-    nodeInputs = Object.keys(inputs.received).flatMap((source) => head(source)?.references || []);
+    nodeInputs = [...new Map(Object.values(inputs.bindings).flatMap(({source, output}) => {
+      const item = published(source);
+      const refs = item?.outputs ? item.outputs[output] : item?.references;
+      return (refs || []).map((ref) => [resourceKey(ref), ref]);
+    })).values()];
     const list = field('stage-input-ports');
     list.hidden = !inputs.ports.length;
     const focused = document.activeElement?.dataset.inputPort;
@@ -850,23 +888,32 @@
       const label = element('strong', port.title);
       row.append(label);
       const ready = Object.keys(port.available);
+      const sourceLabel = (option) => {
+        const edge = port.options?.[option];
+        return edge ? `${stageTitle(edge.source)} · ${edge.output}` : stageTitle(option);
+      };
       if (ready.length > 1) {
         const select = element('select');
         select.dataset.inputPort = port.id;
         select.setAttribute('aria-label', `${port.title}来源`);
         select.append(...ready.map((source) => new Option(
-          `${stageTitle(source)} · ${port.available[source].slice(0, 10)}`, source)));
+          `${sourceLabel(source)} · ${port.available[source].slice(0, 10)}`, source)));
         select.value = port.selected;
         select.addEventListener('change', () => {
           inputChoices.set(draftKey(), {...inputChoices.get(draftKey()), [port.id]: select.value});
           renderInputs(node);
+          if (nodesById.get(node)?.panels?.includes('production-media-tools')) {
+            document.dispatchEvent(new CustomEvent('prisma-production-workbench', {detail: {node, project_id: openProject.id,
+              definition: nodesById.get(node).definition_id || node,
+              input_sources: inputSourceChoices(node), bindings: selectedInputs(node).bindings}}));
+          }
           updateNodeStatuses();
         });
         row.append(select);
       } else {
         const source = ready[0];
-        const note = source ? `已收到 ${stageTitle(source)} · ${port.available[source].slice(0, 10)}`
-          : port.required ? `等待 ${port.sources.map(stageTitle).join(' 或 ') || '可用来源'}` : '可选';
+        const note = source ? `已收到 ${sourceLabel(source)} · ${port.available[source].slice(0, 10)}`
+          : port.required ? `等待 ${port.sources.map(sourceLabel).join(' 或 ') || '可用来源'}` : '可选';
         row.append(element('span', note, 'stage-version-id'));
       }
       return row;
@@ -902,8 +949,14 @@
     const inputsChanged = inputVersionsChanged(node, previous);
     const content = draft().content.trim();
     const payload = content ? {content} : {};
+    const status = state?.statuses[node];
+    if (nodesById.get(node)?.group) return status?.group_ready ? {references: []} : {};
+    if (live?.runId) payload.run_id = live.runId;
+    if (status?.pending_run && sameBindings(status.bindings, selectedInputs(node).bindings)) {
+      payload.run_id = status.pending_run;
+    }
     const resource = pickedResource();
-    if (nodesById.get(node)?.required_output === 'image' && !resource && !live?.reference
+    if (nodesById.get(node)?.required_output === 'image' && !resource && !live?.reference && !live?.references?.length && !payload.run_id
         && previous?.status !== 'released') return {};
     if (resource) payload.references = [{kind: resource.kind, id: resource.id}];
     else if (node === 'scenario' && live?.reference) payload.references = [live.reference];
@@ -913,12 +966,13 @@
     } else if (node === 'online') {
       const ref = providerCatalog.defaults.image;
       if (ref) payload.references = [{kind: 'model', id: `${ref.provider_id}:${ref.model}`}];
-    } else if (live?.reference) payload.references = [live.reference];
+    } else if (live?.references?.length) payload.references = live.references;
+    else if (live?.reference) payload.references = [live.reference];
     else if (live?.output) payload.output = live.output;
     else if (head(node)?.status === 'pending' && head(node).references.length) {
       payload.references = head(node).references;
     }
-    if (previous && inputsChanged && !live && !resource
+    if (previous && inputsChanged && !live && !resource && !payload.run_id
         && draft().content === previous.content) return {};
     return payload;
   }
@@ -927,9 +981,11 @@
     if (!state || !activeStage || !nodesById.has(selected())) return;
     const resource = pickedResource();
     const status = nodeStatus(selected());
-    const running = status === 'processing' || tools.querySelector('[data-busy=true]');
-    const blocked = selectedInputs(selected()).missing.length > 0;
+    const running = status === 'processing' || stageView.querySelector('[data-busy=true]');
+    const blocked = selectedInputs(selected()).missing.length > 0 || nodesById.get(selected())?.available === false;
+    field('stage-runtime-start').disabled = busy || blocked || Boolean(running);
     tools.inert = blocked;
+    resultPanels.inert = blocked;
     for (const choice of field('stage-input-ports').querySelectorAll('select')) choice.disabled = busy || Boolean(running);
     field('stage-retry').disabled = busy || Boolean(running) || blocked;
     field('stage-pass').disabled = busy || Boolean(running) || blocked || status === 'released'
@@ -995,20 +1051,324 @@
   function mountPanels(definition) {
     if (mountedStage === definition.id) return false;
     restorePanels();
-    for (const id of definition.panels || []) {
+    const panels = [...(definition.steps || []).map((step) => step.panel), ...(definition.panels || [])];
+    for (const id of panels) {
       const panel = field(id);
       if (!panel) continue;
       const marker = document.createComment(`位置 · ${id}`);
       panel.before(marker);
       mountedPanels.push({panel, marker, wasOpen: panel.open});
-      tools.append(panel);
+      const area = definition.panel_areas?.[id];
+      (area === 'results' ? resultPanels : tools).append(panel);
+      panel.classList.toggle('stage-wide-panel', area === 'wide');
       if (panel instanceof HTMLDetailsElement) panel.open = true;
     }
     mountedStage = definition.id;
     stageView.dataset.node = definition.id;
-    field('stage-manual').hidden = Boolean(mountedPanels.length);
+    field('stage-manual').hidden = Boolean(mountedPanels.length || hasGenericMethod(definition) || definition.group);
     return true;
   }
+
+  function inputSourceChoices(node) {
+    return Object.fromEntries(selectedInputs(node).ports.filter((port) => port.selected)
+      .map((port) => [port.id, port.selected]));
+  }
+
+  function renderGroup(definition) {
+    const group = definition.group;
+    const panel = field('stage-group-view');
+    const parent = field('stage-group-parent');
+    parent.hidden = !definition.parent_group;
+    parent.replaceChildren(...(definition.parent_group ? [stageLink(definition.parent_group)] : []));
+    panel.hidden = !group;
+    if (!group) return;
+    const members = group.members.map((id) => {
+      const item = element('li');
+      const badge = element('span', '', 'stage-status');
+      renderNodeStatus(badge, id);
+      item.append(stageLink(id), badge);
+      return item;
+    });
+    field('stage-group-members').replaceChildren(...members);
+    const disabled = groupStepBusy || selectedInputs(definition.id).missing.length > 0;
+    field('stage-group-next').disabled = disabled;
+    field('stage-group-run').disabled = disabled;
+  }
+
+  async function groupStep(run) {
+    const node = selected();
+    const project = openProject.id;
+    if (groupStepBusy || !nodesById.get(node)?.group) return;
+    groupStepBusy = true;
+    renderGroup(nodesById.get(node));
+    try {
+      const path = run ? 'group-step' : 'group-next';
+      const response = await request(`/api/pipeline/${path}`, {project_id: project, node,
+        input_sources: inputSourceChoices(node)});
+      const result = await response.json();
+      if (openProject?.id !== project || activeStage !== node) return;
+      if (result.node !== node) {
+        inputChoices.set(`${project}/${result.node}`, result.input_sources || {});
+        location.hash = `stage-${result.node}`;
+        await refresh();
+      } else {
+        showMessage('内部步骤已完成，可查看公开输出。');
+      }
+    } catch (error) {
+      if (openProject?.id === project && activeStage === node) showMessage(error.message, true);
+    } finally {
+      groupStepBusy = false;
+      if (nodesById.has(activeStage)) renderGroup(nodesById.get(activeStage));
+    }
+  }
+  field('stage-group-next').onclick = () => groupStep(false);
+  field('stage-group-run').onclick = () => groupStep(true);
+
+  function previewJob(id, container, stillCurrent, onPick) {
+    return fetch(`/api/images/jobs/${encodeURIComponent(id)}`)
+      .then((response) => {
+        if (!response.ok) throw new Error('无法读取立绘任务。');
+        return response.json();
+      }).then((job) => {
+        if (!stillCurrent()) return;
+        container.replaceChildren(...(job.images || []).map((item) => {
+          const figure = element('figure');
+          const image = element('img');
+          image.src = item.url || `/api/images/files/${encodeURIComponent(id)}/images/${encodeURIComponent(item.name)}`;
+          image.alt = item.label || item.name;
+          const caption = element('figcaption', item.label || item.name);
+          figure.append(image, caption);
+          if (onPick) {
+            const button = element('button', '选用候选');
+            button.type = 'button';
+            button.onclick = () => onPick(item.name);
+            caption.append(button);
+          }
+          return figure;
+        }));
+        return job;
+      }).catch((error) => { if (stillCurrent()) container.textContent = error.message; });
+  }
+
+  function renderPortraitChoices(definition) {
+    const character = field('stage-runtime-character');
+    const kind = definition.definition_id;
+    field('stage-runtime-character-field').hidden = kind !== 'portrait-compose';
+    if (kind === 'portrait-compose') {
+      const binding = selectedInputs(definition.id).bindings.characters;
+      const item = binding && published(binding.source);
+      const refs = item && (item.outputs?.[binding.output] || item.references);
+      const key = JSON.stringify([runtimeFormKey, binding?.version]);
+      if (key !== character.dataset.key) {
+        character.dataset.key = key;
+        character.replaceChildren(new Option('选择角色', ''), ...(refs || [])
+          .filter((ref) => ref.kind === 'character-design').map((ref) => new Option(ref.label, ref.id)));
+        if (character.options.length === 2) character.selectedIndex = 1;
+      }
+    }
+    const gallery = field('stage-runtime-picks');
+    gallery.hidden = kind !== 'portrait-select';
+    if (gallery.hidden) { candidateKey = ''; return; }
+    const binding = selectedInputs(definition.id).bindings.candidates;
+    const id = binding && published(binding.source)?.output_values?.[binding.output]?.job_id;
+    const key = JSON.stringify([runtimeFormKey, id]);
+    if (candidateKey === key) return;
+    candidateKey = key;
+    gallery.replaceChildren();
+    if (id) previewJob(id, gallery, () => candidateKey === key, (name) => {
+      const args = field('stage-runtime-arguments');
+      try {
+        args.value = JSON.stringify({...mapping(args.value, '运行参数'), name}, null, 2);
+        runtimeForm.requestSubmit();
+      } catch (error) {
+        showMessage(error.message, true);
+      }
+    });
+  }
+
+  function renderRuntime(definition) {
+    const generic = hasGenericMethod(definition);
+    runtimeForm.hidden = !generic;
+    const formKey = [state.project_id, definition.id, state.graph_revision].join('/');
+    if (generic && formKey !== runtimeFormKey) {
+      runtimeFormKey = formKey;
+      field('stage-runtime-arguments').value = JSON.stringify(definition.parameters || {}, null, 2);
+      const schema = field('stage-runtime-schema');
+      schema.textContent = '';
+      request('/api/pipeline/describe', {project_id: state.project_id, node: definition.id})
+        .then((response) => response.json())
+        .then((data) => {
+          if (runtimeFormKey !== formKey) return;
+          const spec = data.method.arguments[definition.method.operation];
+          if (spec) {
+            const {project_id, ...properties} = spec.properties;
+            schema.textContent = JSON.stringify({...spec, properties,
+              required: spec.required.filter((name) => name !== 'project_id')}, null, 2);
+          }
+        }).catch((error) => {
+          if (runtimeFormKey === formKey) schema.textContent = error.message;
+        });
+    }
+    renderPortraitChoices(definition);
+    const run = state.statuses[definition.id]?.run;
+    const details = field('stage-runtime-details');
+    details.hidden = !generic || !run;
+    if (details.hidden) { runtimeDetailKey = ''; return; }
+    const key = [formKey, run.id, run.state, run.job_state].join('/');
+    if (runtimeDetailKey === key) return;
+    runtimeDetailKey = key;
+    details.open = true;
+    const labels = {running: '运行中', completed: '已完成', interrupted: '已中断', failed: '失败',
+      queued: '任务排队中', cancelling: '正在取消', done: '已完成', cancelled: '已取消'};
+    field('stage-runtime-status').textContent = `${run.id} · ${labels[run.job_state || run.state]}`;
+    const output = field('stage-runtime-result');
+    const jobGallery = field('stage-runtime-gallery');
+    const log = field('stage-runtime-log');
+    output.textContent = '';
+    jobGallery.replaceChildren();
+    log.hidden = true;
+    if (run.state !== 'completed') return;
+    request('/api/pipeline/run-read', {project_id: state.project_id, run_id: run.id})
+      .then((response) => response.json())
+      .then((data) => {
+        if (runtimeDetailKey !== key) return;
+        output.textContent = JSON.stringify(data.result, null, 2);
+        if (data.job_id) previewJob(data.job_id, jobGallery, () => runtimeDetailKey === key).then((job) => {
+          if (!job || runtimeDetailKey !== key) return;
+          log.hidden = !job.log;
+          log.querySelector('pre').textContent = job.log || '';
+          if (job.error) field('stage-runtime-status').textContent = job.error;
+        });
+      }).catch((error) => {
+        if (runtimeDetailKey === key) output.textContent = error.message;
+      });
+  }
+
+  runtimeForm.addEventListener('submit', async (event) => {
+    event.preventDefault();
+    const node = selected();
+    const project = openProject?.id;
+    const button = field('stage-runtime-start');
+    if (!project || button.disabled || !hasGenericMethod(nodesById.get(node))) return;
+    button.dataset.busy = 'true';
+    updateButtons();
+    showMessage('正在运行节点…');
+    try {
+      const args = mapping(field('stage-runtime-arguments').value, '运行参数');
+      const character = field('stage-runtime-character');
+      if (nodesById.get(node)?.definition_id === 'portrait-compose' && character.value) args.character_id = character.value;
+      await requestNodeMethod(node, {...args, project_id: project});
+      await refresh();
+      if (activeStage === node && openProject?.id === project) showMessage('运行已登记，可在成果区查看。');
+    } catch (error) {
+      if (activeStage === node && openProject?.id === project) showMessage(error.message, true);
+    } finally {
+      delete button.dataset.busy;
+      updateButtons();
+    }
+  });
+
+  function updateWorkflowDialog(result, preview = '') {
+    workflowVersion = result.active || '';
+    workflowPreview = preview;
+    const text = JSON.stringify(result.graph, null, 2);
+    const editor = field('workflow-graph');
+    editor.value = text;
+    editor.dataset.preview = text;
+    delete editor.dataset.templateId;
+    document.dispatchEvent(new CustomEvent('prisma-workshop-graph', {detail: {project_id: workflowProject}}));
+    const restore = field('workflow-restore');
+    restore.hidden = !result.previous;
+    restore.dataset.revision = result.previous || '';
+    field('workflow-status').textContent = preview ? '模板已载入编辑器，保存后应用。'
+      : result.active ? `当前版本 ${result.active.slice(0, 12)}` : '当前使用内建视觉小说工作流。';
+  }
+
+  async function readWorkflow(template = '') {
+    const sequence = ++workflowRequest;
+    const project = workflowProject;
+    const form = field('workflow-form');
+    form.inert = true;
+    field('workflow-status').textContent = '正在读取工作流…';
+    try {
+      const response = await request('/api/pipeline/graph', {project_id: project, template: template || undefined});
+      const result = await response.json();
+      if (sequence === workflowRequest && project === openProject?.id) updateWorkflowDialog(result, template);
+    } catch (error) {
+      if (sequence === workflowRequest) field('workflow-status').textContent = error.message;
+    } finally {
+      if (sequence === workflowRequest) form.inert = false;
+    }
+  }
+
+  async function saveWorkflow(revision) {
+    if (workflowProject !== openProject?.id) return;
+    const form = field('workflow-form');
+    if (form.inert) return;
+    form.inert = true;
+    try {
+      const editor = field('workflow-graph');
+      const imported = editor.dataset.templateId;
+      const selection = revision ? {revision}
+        : imported ? {graph: mapping(editor.value, '工作流图'), source_template: imported}
+          : workflowPreview && editor.value === editor.dataset.preview ? {template: workflowPreview}
+            : {graph: mapping(editor.value, '工作流图')};
+      const result = await (await request('/api/pipeline/graph-save', {project_id: workflowProject,
+        base: workflowVersion, ...selection})).json();
+      updateWorkflowDialog(result);
+      await refresh();
+    } catch (error) {
+      field('workflow-status').textContent = error.message;
+    } finally {
+      form.inert = false;
+    }
+  }
+
+  field('workflow-usage-open').onclick = async () => {
+    const project = openProject?.id;
+    if (!project) return;
+    const dialog = field('workflow-usage-dialog');
+    const summary = field('workflow-usage-summary');
+    const rows = field('workflow-usage-rows');
+    dialog.showModal();
+    rows.replaceChildren();
+    summary.textContent = '正在读取运行用量…';
+    try {
+      const response = await request('/api/pipeline/usage', {project_id: project});
+      const result = await response.json();
+      if (project !== openProject?.id || !dialog.open) return;
+      const totals = result.totals;
+      summary.textContent = result.rows.length
+        ? `最近 ${result.rows.length} 次运行，${totals.provider_calls} 次服务商调用，复用 ${totals.cached_batches} 批`
+        : '这个项目还没有可追溯的运行用量。';
+      for (const item of result.rows) {
+        const row = rows.insertRow();
+        const identity = row.insertCell();
+        identity.append(stageLink(item.node), element('small', item.id));
+        row.insertCell().textContent = `${item.provider_calls} · 重试 ${item.retries} · 复用 ${item.cached_batches}`;
+        const counted = item.reported_tokens;
+        const reported = counted.total_tokens ?? ((counted.input_tokens ?? counted.prompt_tokens ?? 0)
+          + (counted.output_tokens ?? counted.completion_tokens ?? 0));
+        row.insertCell().textContent = `实报 ${reported} · 估算输入 ${item.estimated_input_tokens} · 未知 ${item.unknown_usage_calls}`;
+        const audioSeconds = (item.audio_requested_seconds || item.audio_imported_seconds)
+          ? ` · 音频生成 ${item.audio_requested_seconds} 秒、导入 ${item.audio_imported_seconds} 秒` : '';
+        row.insertCell().textContent = `图像 ${item.images_written}/${item.images_requested} · 配音 ${item.speech_characters} 字符${audioSeconds}`;
+        row.insertCell().textContent = String(new Set(item.approved.map((ref) => `${ref.kind}/${ref.id}`)).size);
+      }
+    } catch (error) { summary.textContent = error.message; }
+  };
+
+  field('workflow-open').addEventListener('click', () => {
+    if (!openProject) return;
+    workflowProject = openProject.id;
+    workflowDialog.showModal();
+    readWorkflow();
+  });
+  field('workflow-visual').onclick = () => readWorkflow('visual-novel');
+  field('workflow-empty').onclick = () => readWorkflow('empty');
+  field('workflow-portrait').onclick = () => readWorkflow('portrait-review');
+  field('workflow-form').addEventListener('submit', (event) => { event.preventDefault(); saveWorkflow(); });
+  field('workflow-restore').onclick = () => saveWorkflow(field('workflow-restore').dataset.revision);
 
   function renderOutputs() {
     const definition = nodesById.get(selected());
@@ -1024,11 +1384,12 @@
     if (definition?.id === 'prompt' && field('image-prompt').value.trim()) {
       slot.append(element('p', '通过后可把提示词传给下游图像生成。', 'hint'));
     }
-    if (definition?.required_output === 'image' && !live?.reference && head(definition.id)?.status !== 'released') {
+    if (definition?.required_output === 'image' && !live?.reference && !live?.references?.length
+        && head(definition.id)?.status !== 'released') {
       slot.append(element('p', '选用一张实际图片后即可通过。', 'hint'));
     }
     const preview = field('stage-live-preview');
-    const ref = pickedResource() || live?.reference || head(selected())?.references.find(({kind}) =>
+    const ref = pickedResource() || live?.reference || live?.references?.[0] || head(selected())?.references.find(({kind}) =>
       ['asset', 'artifact', 'scenario', 'prompt', 'source'].includes(kind));
     const text = definition?.id === 'scenario' && !pickedResource() ? scenario.value : '';
     field('flow-detail-output').hidden = Boolean(text || ref);
@@ -1078,6 +1439,14 @@
       field('stage-version').replaceChildren(...(item ? [renderVersion(item)] : []));
     }
     field('stage-content').value = draft().content;
+    renderRuntime(definition);
+    renderGroup(definition);
+    if (definition.panels?.includes('production-media-tools')) {
+      document.dispatchEvent(new CustomEvent('prisma-production-workbench', {detail: {
+        node, definition: definition.definition_id || node, project_id: openProject.id, input_sources: inputSourceChoices(node),
+        bindings: selectedInputs(node).bindings,
+      }}));
+    }
     updateActivity();
     renderOutputs();
     updateButtons();
@@ -1107,7 +1476,8 @@
       catalogKey = '';
       loading.hidden = true;
       render();
-      if (showingRoadmap && Object.values(state.statuses).some(({state}) => state === 'processing')) {
+      if ((showingRoadmap && Object.values(state.statuses).some(({state}) => state === 'processing'))
+          || (activeStage && state.statuses[activeStage]?.state === 'processing')) {
         queueStatusRefresh(2500);
       }
     } catch (error) {
@@ -1121,12 +1491,13 @@
     if (busy || !state || !activeStage) return;
     const project = openProject.id;
     const node = selected();
-    const payload = {project_id: project, node, base: head(node)?.id || '', decision};
+    const payload = {project_id: project, node, base: head(node)?.id || '', decision,
+      graph_revision: state.graph_revision || ''};
     const chosen = selectedInputs(node);
     payload.input_sources = Object.fromEntries(chosen.ports.filter((port) => port.selected)
       .map((port) => [port.id, port.selected]));
     if (decision === 'pass') {
-      Object.assign(payload, passPayload(), {inputs: chosen.received});
+      Object.assign(payload, passPayload(), {inputs: chosen.received, input_bindings: chosen.bindings});
     }
     busy = true;
     updateButtons();
@@ -1157,6 +1528,10 @@
           retry.dataset.stageRetry = 'true';
           retry.click();
           delete retry.dataset.stageRetry;
+        } else if (hasGenericMethod(nodesById.get(node))) {
+          busy = false;
+          updateButtons();
+          runtimeForm.requestSubmit();
         } else if (readySnapshot(node)) {
           reportNodeOutput(node, {captureProject: true, label: '当前项目版本', fingerprint: editorFingerprint()});
           showMessage('当前项目内容已载入本节点。');
@@ -1333,5 +1708,12 @@
   window.addEventListener('focus', () => {
     if (showingRoadmap && openProject) queueStatusRefresh();
   });
+
+  return function requestNodeMethod(node, data, operation, fallback) {
+    const {project_id, ...args} = data;
+    if (!project_id && fallback) return request(fallback, data);
+    const choices = state?.project_id === project_id ? inputChoices.get(`${project_id}/${node}`) : undefined;
+    return request('/api/pipeline/run', {project_id, node, operation, arguments: args, input_sources: choices});
+  };
 })();
 

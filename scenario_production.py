@@ -6,6 +6,7 @@ from pathlib import Path
 import re
 
 from prisma import Line, Scene, parse_scenario, render_script, scenario_document
+from prisma_workflow import llm_model_ref, resolve_llm_settings
 
 HEADING = re.compile(r'^#{1,4}\s+(.+)$')
 QUOTE = re.compile(r'^[「“『‘"]')
@@ -166,6 +167,8 @@ class ScenarioProduction:
 
     def _generate(self, data, event):
         project = self.resources.load_project({'id': data['project_id']})
+        if '_approved_raw' in data:
+            project['raw'] = data['_approved_raw']
         ident, chapters = project['id'], source_chapters(project['raw'])
         first, count = data.get('chapter_start', 1), data.get('chapter_count', 1)
         if type(first) is not int or type(count) is not int or not 1 <= count <= 12 or not 1 <= first <= first + count - 1 <= len(chapters):
@@ -173,16 +176,24 @@ class ScenarioProduction:
         supplied = data.get('parameters', {})
         if not isinstance(supplied, dict) or supplied.keys() - DEFAULTS.keys():
             raise ValueError('参数仅支持 temperature、max_tokens、timeout、window。')
-        settings = {**DEFAULTS, **self.defaults(ident), **supplied}
-        for key, low, high in (('window', 24, 160), ('timeout', 30, 300), ('max_tokens', 512, 16000)):
+        configured = resolve_llm_settings(project['config'], 'scenario')
+        inherited = ({key: configured[key] for key in ('temperature', 'max_tokens', 'timeout')}
+                     if configured.get('mode') == 'openai-compatible' else {})
+        settings = {**DEFAULTS, **self.defaults(ident), **inherited, **supplied}
+        for key, low, high in (('window', 24, 160), ('timeout', 30, 600), ('max_tokens', 128, 32768)):
             if type(settings[key]) is not int or not low <= settings[key] <= high:
                 raise ValueError(f'{key} 超出允许范围 {low}–{high}。')
         if type(settings['temperature']) not in (int, float) or not 0 <= settings['temperature'] <= 1:
             raise ValueError('temperature 须在 0–1。')
         if settings['thinking'] not in ('provider', 'disabled') or type(settings['json_mode']) is not bool:
             raise ValueError('thinking 须为 provider 或 disabled，json_mode 须为布尔值。')
-        provider, model = self.studio.providers.resolve_node_model('text', data.get('model_override') or settings.pop('model_override', None))
+        default_model = settings.pop('model_override', None)
+        provider, model = self.studio.providers.resolve_node_model(
+            'text', data.get('model_override') or llm_model_ref(configured) or default_model)
         settings['model_override'] = {'provider_id': provider['id'], 'model': model['id']}
+        fresh = data.get('fresh', False)
+        if type(fresh) is not bool:
+            raise ValueError('fresh 须为布尔值。')
         selected = chapters[first - 1:first + count - 1]
         event(f'使用 {provider["name"]} · {model["id"]}。按每批 {settings["window"]} 行整理第 {first}–{first + count - 1} 章。')
 
@@ -194,17 +205,25 @@ class ScenarioProduction:
                 context = rows[max(0, offset - 12):offset]
                 trace = {'chapter': chapter['title'], 'number': chapter['number'], 'batch': offset // settings['window'] + 1,
                          'first_line': batch[0]['at'], 'last_line': batch[-1]['at']}
-                key = sha256(json.dumps([ident, PROMPT, FACES, settings, chapter['title'], batch, context],
-                                        ensure_ascii=False).encode()).hexdigest()
+                route = (provider['id'], provider['protocol'], provider['base_url'], model['id'])
+                key = sha256(json.dumps([ident, PROMPT, FACES, route, settings, chapter['title'], batch, context],
+                                        ensure_ascii=False, sort_keys=True).encode()).hexdigest()
                 try:
-                    result = self.resources.library.get('production-checkpoint', key)['metadata']['annotations']
+                    cached = self.resources.library.get('production-checkpoint', key)['metadata']['annotations']
                 except FileNotFoundError:
-                    result = self._annotate(provider, model['id'], settings, batch, context, trace, event)
-                    self.resources._save({'kind':'production-checkpoint','id':key,'label':chapter['title'],
-                        'metadata':{'project_id':ident, 'annotations':result, 'settings':settings},
-                        'links':self.resources.ownership(ident)})
-                else:
+                    cached = None
+                if cached is not None and not fresh:
+                    result = cached
                     event.cached(trace)
+                else:
+                    result = self._annotate(provider, model['id'], settings, batch, context, trace, event)
+                    if cached is None and not fresh:
+                        with self.resources.lock:
+                            record = self.resources.record_path('production-checkpoint', key)
+                            if not record.is_file():
+                                self.resources._save({'kind': 'production-checkpoint', 'id': key, 'label': chapter['title'],
+                                    'metadata': {'project_id': ident, 'annotations': result, 'settings': settings},
+                                    'links': self.resources.ownership(ident)})
                 for key in merged:
                     merged[key].extend(result[key])
             return merged
@@ -471,6 +490,56 @@ class ScenarioProduction:
             items = [row for row in items if row['metadata'].get('portrait_eligible') is True]
         return {'items': items}
 
+    def chapter_brief(self, data, context):
+        project = data['project_id']
+        binding = context['bindings']['scenario']
+        # Read the exact approved chapter source, even if the project editor has newer changes.
+        entry = context['pipeline']._entry(project, binding['version'])
+        refs = context['pipeline']._output(context['registry'], binding['source'], entry, binding['output'])
+        scenarios = [ref['id'] for ref in refs if ref['kind'] == 'scenario']
+        if len(scenarios) != 1:
+            raise ValueError('请先通过一份包含已校对台词的 Scenario。')
+        scenario_id = scenarios[0]
+        record = self.resources.library.get('scenario', scenario_id)
+        scenes = parse_scenario(record['metadata'].get('scenario', record['metadata'].get('text')))
+        chapter = data.get('chapter_id', scenes[0].id.split(':', 1)[0])
+        scenes = [scene for scene in scenes if scene.id.split(':', 1)[0] == chapter]
+        if not scenes:
+            raise ValueError('所选章节不存在于已通过的 Scenario。')
+        revisions = data.get('summaries', {})
+        if not isinstance(revisions, dict) or set(revisions) - {scene.id for scene in scenes}:
+            raise ValueError('校订场景必须属于所选章节。')
+        items = []
+        for scene in scenes:
+            lines = {line.id: line for line in scene.lines}
+            draft = revisions.get(scene.id)
+            edited = scene.id in revisions
+            if not edited:
+                ordered = list(lines)
+                selected = [ordered[index] for index in sorted({0, len(ordered) // 2, len(ordered) - 1})]
+                summary = '\n'.join(lines[ident].text[:200] for ident in selected)
+            else:
+                if (not isinstance(draft, dict) or draft.keys() != {'summary', 'line_ids'}
+                        or not isinstance(draft['summary'], str) or not draft['summary'].strip() or len(draft['summary']) > 1200
+                        or not isinstance(draft['line_ids'], list) or not 1 <= len(draft['line_ids']) <= 24
+                        or any(not isinstance(ident, str) or ident not in lines for ident in draft['line_ids'])):
+                    raise ValueError(f'场景 {scene.id} 的梗概须包含文本和该场景的台词 ID。')
+                selected = list(dict.fromkeys(draft['line_ids']))
+                summary = draft['summary'].strip()
+            evidence = [{'line_id': ident, 'text': lines[ident].text, 'speaker': lines[ident].speaker,
+                         'source_line': lines[ident].source} for ident in selected]
+            items.append({'scene_id': scene.id, 'summary': summary, 'evidence': evidence,
+                          'method': 'edited' if edited else 'extract'})
+        title = scenes[0].chapter
+        content = {'schema_version': 1, 'chapter_id': chapter, 'title': title, 'scenario_id': scenario_id,
+                   'scenario_version': binding['version'], 'scenes': items,
+                   'text': '\n\n'.join(f'{item["scene_id"]}\n{item["summary"]}' for item in items)}
+        ident = self.resources.note('chapter-brief', f'{title} · 章节梗概', content,
+                                    [('from_scenario', 'scenario', scenario_id),
+                                     ('from_node_version', context['pipeline']._version_kind(binding['version']), binding['version'])],
+                                    project=project)
+        return {'brief': {'id': ident, **content}, 'output_references': {'brief': [{'kind': 'chapter-brief', 'id': ident}]}}
+
     def publish(self, data):
         plan = self._plan(data)
         project = self.resources.load_project({'id': data['project_id']})
@@ -490,8 +559,15 @@ class ScenarioProduction:
             raise ValueError('请提供作品简介、背景风格提示词和音乐风格提示词。')
         style = {**style, 'cg': clean(style.get('cg'),
             'Japanese anime visual novel event illustration, clean linework, vivid colors, crisp flat cel shading')}
+        scenario = plan['scenario']
+        parsed = parse_scenario(scenario, allow_unresolved=True)
         relation = [('from_production_plan', 'production-plan', data['id'])]
-        style_id = self.resources.note('work-style', '作品整体风格', style, relation, project=ident)
+        scenario_id = self.resources.document('scenario', scenario, relation, project=ident, generation=plan['settings'])
+        relation = [*relation, ('from_scenario', 'scenario', scenario_id)]
+        by_source = {line.source: line.id for scene in parsed for line in scene.lines
+                     if line.source_kind == 'raw' and line.source is not None}
+        style_id = self.resources.note('work-style', '作品整体风格', dict(style, scenario_id=scenario_id),
+                                       relation, project=ident)
         links = [*relation, ('uses_style', 'work-style', style_id)]
         character_ids, published_characters = {}, {}
         previous = {row['label']: row['metadata'] for row in self.registry(
@@ -505,21 +581,27 @@ class ScenarioProduction:
                 if person['appearance']:
                     prompt = 'Source appearance: ' + '；'.join(person['appearance']) + '.\n' + prompt
             published_characters[name] = {**person, **classification, 'name': name,
-                                          'portrait_eligible': eligible, 'prompt': prompt}
+                                          'portrait_eligible': eligible, 'prompt': prompt, 'scenario_id': scenario_id,
+                                          'line_ids': [by_source[at] for at in person.get('source_lines', []) if at in by_source]}
             character_ids[name] = self.resources.note('character-design', name, published_characters[name], links, project=ident)
         scene_ids, cg_ids, marks = {}, {}, {}
         for stage in plan['staging']:
+            stage['scenario_id'] = scenario_id
+            stage['line_id'] = by_source.get(stage['source_line'])
             background_id = sha256(stage['place'].strip().encode()).hexdigest()[:16]
             stage['background_request'] = {'id': 'bg-' + background_id, 'state': 'requested',
-                                           'location': stage['place']}
+                                           'location': stage['place'], 'line_id': stage['line_id']}
             stage['background_prompt'] = style['background'] + '\n' + stage['background']
-            stage['music'] = [music_entry(item['at'], item['direction'], item['reason'],
-                                          item.get('action'), item.get('dedicated')) for item in stage['music']]
+            stage['music'] = [dict(music_entry(item['at'], item['direction'], item['reason'],
+                                               item.get('action'), item.get('dedicated')),
+                                   line_id=by_source.get(item['at'])) for item in stage['music']]
             stage['music_prompts'] = [{**item, 'prompt': style['music'] + '\n' + item['direction']}
                                      for item in stage['music'] if item.get('action', 'play') == 'play']
             stage['cg_design_ids'] = {}
             for item in stage.setdefault('cg', []):
+                item['line_id'] = by_source.get(item['at'])
                 brief = {**item, 'scene': stage['id'], 'place': stage['place'], 'scene_source_line': stage['source_line'],
+                         'scenario_id': scenario_id,
                          'prompt': style['cg'] + '\n' + item['composition'], 'state': 'requested'}
                 cg_id = self.resources.note('cg-design', item['title'], brief, links, project=ident)
                 stage['cg_design_ids'][item['id']] = cg_id
@@ -534,8 +616,6 @@ class ScenarioProduction:
                     if item['reason']:
                         desc += ' / ' + item['reason']
                     marks.setdefault(item['at'], []).append(prefix + ' · ' + desc)
-        scenario = plan['scenario']
-        parsed = parse_scenario(scenario, allow_unresolved=True)
         script, _ = render_script(parsed, {}, Path('.'), None, config=project['config'], project_title=project['title'])
         rendered = []
         for row in script.splitlines():
@@ -554,7 +634,6 @@ class ScenarioProduction:
         files['production/source-outline.json'] = json.dumps(self.outline({'project_id': ident})['chapters'],
                                                                ensure_ascii=False, indent=2)
         draft = self.editor.save({'project_id': ident, 'base': current['id'], 'files': files})
-        scenario_id = self.resources.document('scenario', scenario, relation, project=ident, generation=plan['settings'])
         return {'script_id': draft['id'], 'scenario_id': scenario_id, 'style_id': style_id,
                 'character_ids': character_ids, 'scene_ids': scene_ids, 'cg_ids': cg_ids, **summary}
 

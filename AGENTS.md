@@ -5,5 +5,5 @@
 - `Reference/` 与 `build/` 是本机数据。项目运行和文档示例不依赖某台机器已有的模型、图片、密钥或训练权重。
 - 新增或变更持久化数据时，按 [Prisma 数据存储规范](docs/storage-standard.md) 定义存储归属、权威记录、版本和引用，并明确如何迁移、备份和清理。WebUI、MCP 和 CLI 共用写入规则。
 - 制作路线图从项目输入向各分支扩散。每个节点有独立工作台。顶部以路线图同款简图显示可点击的直接上下游。中间的左栏放输入、工具和参数，右栏放运行过程、日志和成果，窄屏依次向下排列。底部使用「重试」「通过」，通过后成果自动流入所有直接下游。
-- 在 `pipeline-nodes.json` 注册节点和 `depends_on`。WebUI 根据拓扑自动排版，在保持层级和节点间距的前提下缩短箭头。MCP 和 WebUI 共用节点结果与输入状态。节点 ID 用于追溯项目中的节点版本。
+- 在 `pipeline-nodes.json` 或插件清单注册节点类型和具名端口。`depends_on` 提供旧清单的默认连线，项目图以实例 ID 和具名输入、输出端口连接。WebUI 根据拓扑自动排版。MCP 和 WebUI 共用实例的运行、审核与已通过版本。
 - 项目配置按用途保存文本 LLM、图像模型和训练底模。LLM 调用通过 `resolve_llm_settings(config, task)` 读取项目全局 `llm`；只有 `llm_overrides[task].enabled` 为真时才应用该任务的 Override。

@@ -3,7 +3,8 @@
 import json
 
 from image_jobs import write_json
-from pipeline_nodes import BUILTIN_NODES, LOCAL_IMAGE_MANIFEST, NodeRegistry, read_manifest_details
+from pipeline_nodes import BUILTIN_NODES, LOCAL_IMAGE_MANIFEST, NodeRegistry, read_manifest, read_manifest_details
+from plugins.comfyui import FIELDS as COMFY_FIELDS, PLUGIN as COMFY_PLUGIN, settings as comfy_settings
 from plugins.local_image import LocalImagePaths, PATH_DEFAULTS, PATH_FIELDS
 
 
@@ -13,7 +14,8 @@ class PluginManager:
         self.workspace = resources.home
         self.settings = self.workspace / 'node-plugins.json'
         self.base_nodes = list(BUILTIN_NODES)
-        self.plugins = {}
+        self.plugins = {COMFY_PLUGIN: (
+            {'id': COMFY_PLUGIN, 'title': 'ComfyUI 连接器', 'description': '调用本机 ComfyUI 生成立绘。'}, [])}
         for path in (LOCAL_IMAGE_MANIFEST, *manifests):
             nodes, plugin = read_manifest_details(path)
             if plugin is None:
@@ -22,6 +24,13 @@ class PluginManager:
             if plugin['id'] in self.plugins or not nodes:
                 raise ValueError(f'插件 ID 重复或无节点：{plugin["id"]}。')
             self.plugins[plugin['id']] = (plugin, nodes)
+        portrait_types = read_manifest(LOCAL_IMAGE_MANIFEST.with_name('portrait-workflow.json'))
+        self.types = {f'prisma:{node.id}': node for node in (*self.base_nodes, *portrait_types)}
+        for ident, (_, nodes) in self.plugins.items():
+            if ident == 'prisma':
+                raise ValueError('prisma 是内建节点类型的命名空间。')
+            self.types.update((f'{ident}:{node.id}', node) for node in nodes)
+        self.type_ids = {node.id: type_id for type_id, node in self.types.items()}
         self.available_registry = self._registry(set(self.plugins))
         stored = {'enabled': [], 'removed': []}
         if self.settings.is_file():
@@ -44,6 +53,10 @@ class PluginManager:
             else:
                 inactive.extend(node.id for node in nodes)
         return NodeRegistry(active, inactive=inactive)
+
+    def type_enabled(self, type_id):
+        namespace = type_id.split(':', 1)[0]
+        return type_id in self.types and (namespace == 'prisma' or namespace in self.enabled)
 
     def list(self, data=None):
         with self.lock:
@@ -87,6 +100,10 @@ class PluginManager:
     def get_settings(self, data):
         with self.lock:
             ident = self._require(data.get('id'))
+            if ident == COMFY_PLUGIN:
+                path = self.workspace / 'local' / 'comfyui.json'
+                stored = json.loads(path.read_text(encoding='utf-8')) if path.is_file() else {}
+                return {'id': ident, 'fields': list(COMFY_FIELDS), 'values': comfy_settings(stored)}
             if ident != 'local-image':
                 return {'id': ident, 'fields': [], 'values': {}}
             stored = LocalImagePaths.read_settings(self.workspace)
@@ -95,6 +112,12 @@ class PluginManager:
     def save_settings(self, data):
         with self.lock:
             ident = self._require(data.get('id'))
+            if ident == COMFY_PLUGIN:
+                values = comfy_settings(data.get('values'))
+                path = self.workspace / 'local' / 'comfyui.json'
+                path.parent.mkdir(parents=True, exist_ok=True)
+                write_json(path, values)
+                return {**self.get_settings(data), 'restart_required': False}
             if ident != 'local-image' or not isinstance(data.get('values'), dict):
                 raise ValueError('此插件需要有效的路径设置。')
             settings = dict(data['values'])

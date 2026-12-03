@@ -1,9 +1,12 @@
 """Versioned outputs and input gates for a project's production nodes."""
 
 import json
+import secrets
 
 from pipeline_nodes import DEFAULT_NODE_REGISTRY, REFERENCE_KINDS, SNAPSHOT_KINDS
 from script_editor import require_project_start
+from workflow_graph import WorkflowGraphs, utc_now
+from workflow_groups import members
 
 
 def short_text(value, limit, name):
@@ -13,7 +16,7 @@ def short_text(value, limit, name):
 
 
 APPROVED_ASSET_TYPES = {
-    'source': 'documents', 'scenario': 'documents', 'script': 'documents', 'cues': 'documents',
+    'source': 'documents', 'scenario': 'documents', 'script': 'documents', 'cues': 'documents', 'chapter-brief': 'documents',
     'revision': 'documents', 'prompt': 'prompts', 'image-preset': 'prompts',
     'character-design': 'designs', 'scene-design': 'designs', 'cg-design': 'designs', 'work-style': 'designs',
     'production-plan': 'designs', 'production-default': 'designs', 'production-checkpoint': 'designs',
@@ -39,22 +42,36 @@ class PipelineWorkflow:
         self.resources = resources
         self.library = resources.library
         self.jobs = jobs
-        self._registry = registry
+        self.graphs = WorkflowGraphs(resources, registry, plugins)
         self.plugins = plugins
 
     @property
     def registry(self):
-        return self.plugins.registry if self.plugins is not None else self._registry
+        return self.graphs.legacy
+
+    def registry_for(self, project):
+        return self.graphs.for_project(project) if project else self.registry
 
     def _project(self, project):
         return self.resources.project_record(project)
 
-    def _heads(self, project):
+    def _pipeline_metadata(self, project):
         path = self.resources.record_path('pipeline', project)
-        if not path.is_file():
-            return {}
-        metadata = json.loads(path.read_text(encoding='utf-8'))['metadata']
+        return json.loads(path.read_text(encoding='utf-8'))['metadata'] if path.is_file() else {}
+
+    def _heads(self, project):
+        metadata = self._pipeline_metadata(project)
         return metadata.get('current_versions', metadata.get('heads', {}))
+
+    def _published(self, project, heads):
+        metadata = self._pipeline_metadata(project)
+        if 'published_versions' in metadata:
+            return metadata['published_versions']
+        return {node: version for node, version in heads.items()
+                if self._entry(project, version)['status'] == 'released'}
+
+    def _entries(self, project, versions, registry):
+        return {node: self._entry(project, ident) for node, ident in versions.items() if node in registry.nodes}
 
     def _entry(self, project, ident):
         record = self.library.get(self._version_kind(ident), ident)
@@ -70,27 +87,37 @@ class PipelineWorkflow:
         except FileNotFoundError:
             return 'handoff'
 
-    def _incoming(self, project, heads, node):
+    def _incoming(self, registry, project, published, node):
         releases = {}
-        for source in self.registry.upstream[node]:
-            if version := heads.get(source):
+        for source in registry.upstream[node]:
+            if version := published.get(source):
                 entry = self._entry(project, version)
                 if entry['status'] == 'released':
                     releases[source] = entry
         return releases
 
-    def _resolve(self, node, incoming, previous=None, sources=None):
+    @staticmethod
+    def _output(registry, source, entry, output):
+        published = entry.get('outputs')
+        if published is not None:
+            return published.get(output)
+        if output == registry.nodes[source].method.returns[0][0]:
+            return entry['references']
+        return None
+
+    def _resolve(self, registry, node, incoming, previous=None, sources=None):
         previous = previous or {}
-        if sources is None:
-            sources = {}
-        if not isinstance(sources, dict) or any(port not in {item.id for item in self.registry.ports[node]}
-                                                for port in sources):
+        sources = {} if sources is None else sources
+        if not isinstance(sources, dict) or set(sources) - {item.id for item in registry.ports[node]}:
             raise ValueError('输入口选择无效。')
-        resolved = {}
-        ports = []
-        for port in self.registry.describe_ports(node):
+        received, bindings, ports = {}, {}, []
+        for port in registry.describe_ports(node):
             key = port['id']
-            available = {source: incoming[source] for source in port['sources'] if source in incoming}
+            available = {}
+            for option, edge in port['options'].items():
+                source, output = edge['source'], edge['output']
+                if source in incoming and self._output(registry, source, incoming[source], output) is not None:
+                    available[option] = incoming[source]['id']
             if key in sources:
                 selected = sources[key]
                 if not isinstance(selected, str) or selected not in available:
@@ -98,22 +125,24 @@ class PipelineWorkflow:
             else:
                 preferred = previous.get('input_sources', {}).get(key)
                 selected = preferred if preferred in available else next(
-                    (source for source in available if source in previous.get('inputs', {})), next(iter(available), None))
+                    (option for option in available
+                     if port['options'][option]['source'] in previous.get('inputs', {})), next(iter(available), None))
             if selected is not None:
-                resolved[selected] = available[selected]
+                edge = port['options'][selected]
+                version = available[selected]
+                received[edge['source']] = version
+                bindings[key] = dict(edge, version=version)
             ports.append({**port, 'available': available, 'selected': selected})
-        for source in incoming:
-            if source not in self.registry.required_upstream[node]:
-                resolved[source] = incoming[source]
-        return {'received': resolved, 'ports': ports,
+        return {'received': received, 'bindings': bindings, 'ports': ports,
                 'missing': [port['id'] for port in ports if port['required'] and port['selected'] is None]}
 
     @staticmethod
     def _fresh(entry, inputs):
         previous = entry.get('inputs', {})
         current = inputs['received']
-        return not inputs['missing'] and all(previous.get(source) == version for source, version in current.items()) and (
-            'input_sources' not in entry or previous == current)
+        return (not inputs['missing'] and all(previous.get(source) == version for source, version in current.items())
+                and ('input_sources' not in entry or previous == current)
+                and ('input_bindings' not in entry or entry['input_bindings'] == inputs['bindings']))
 
     @staticmethod
     def _require_inputs(inputs):
@@ -124,25 +153,35 @@ class PipelineWorkflow:
     def require_ready(self, data):
         project = data.get('project_id')
         with self.resources.lock:
-            node = self.registry.require_id(data.get('node'))
             self._project(project)
+            registry = self.registry_for(project)
+            node = registry.require_id(data.get('node'))
+            if registry.instances.get(node, {}).get('available') is False:
+                raise ValueError('请启用或恢复此实例所需的节点类型版本。')
             heads = self._heads(project)
-            incoming = {source: entry['id'] for source, entry in self._incoming(project, heads, node).items()}
-            inputs = self._resolve(node, incoming, self._current(project, heads, node), data.get('input_sources'))
+            incoming = self._incoming(registry, project, self._published(project, heads), node)
+            inputs = self._resolve(registry, node, incoming, self._current(project, heads, node), data.get('input_sources'))
             self._require_inputs(inputs)
             return {'node': node, **inputs}
 
-    def _statuses(self, project, record, entries):
+    def _statuses(self, registry, project, record, entries, published):
         revision_id = record['metadata']['revision']
         revision = self.library.get('revision', revision_id)['metadata']
-        upstream = {node: {source: entries[source]['id'] for source in sources
-                           if source in entries and entries[source]['status'] == 'released'}
-                    for node, sources in self.registry.upstream.items()}
-        resolved = {node: self._resolve(node, incoming, entries.get(node)) for node, incoming in upstream.items()}
+        upstream = {node: {source: published[source] for source in sources if source in published}
+                    for node, sources in registry.upstream.items()}
+        runs = self._run_summaries(project)
+        resolved = {}
+        for node, incoming in upstream.items():
+            entry = entries.get(node, {})
+            run = runs.get(node)
+            previous = entry
+            if run and run['base'] == entry.get('id', '') and run['state'] == 'completed':
+                previous = {**entry, 'input_sources': run['sources']}
+            resolved[node] = self._resolve(registry, node, incoming, previous)
         fresh = {node for node, entry in entries.items() if self._fresh(entry, resolved[node])}
         activities = self._activities(project)
         result = {}
-        for node, definition in self.registry.nodes.items():
+        for node, definition in registry.nodes.items():
             entry = entries.get(node, {})
             inputs = resolved[node]
             incoming, missing = inputs['received'], inputs['missing']
@@ -150,16 +189,25 @@ class PipelineWorkflow:
             recent = job and job['at'] > entry.get('updated', '')
             saved = self._has_new_snapshot(definition.snapshot, entry, revision_id, revision)
             status = entry.get('status')
-            if job.get('state') in ('running', 'cancelling'):
+            run = runs.get(node)
+            operation = definition.method.operation
+            generic = operation and ((not definition.panels and not definition.steps) or operation.startswith('production_'))
+            info = registry.instances.get(node, {})
+            current_run = (run if run and run['base'] == entry.get('id', '') and run['bindings'] == inputs['bindings']
+                           and run['defaults'] == info.get('parameters', {})
+                           and (not info or run['version'] == info['type_version'])
+                           and run['state'] == 'completed' and run.get('job_state') in (None, 'done') else None)
+            if job.get('state') in ('running', 'cancelling') or (generic and run and (
+                    run['state'] == 'running' or run.get('job_state') in ('queued', 'running', 'cancelling'))):
                 value = 'processing'
-            elif not missing and ((recent and job['state'] == 'done') or saved or (
+            elif not missing and ((generic and current_run) or (recent and job['state'] == 'done') or saved or (
                     status == 'pending' and node in fresh and (entry.get('content') or entry.get('references')))):
                 value = 'waiting_review'
             elif status == 'released' and node in fresh:
                 value = 'released'
-            elif self.registry.forward[node] and all(
+            elif registry.forward[node] and all(
                     entries.get(target, {}).get('status') == 'released' and target in fresh
-                    and node not in entries[target].get('inputs', {}) for target in self.registry.forward[node]):
+                    and node not in entries[target].get('inputs', {}) for target in registry.forward[node]):
                 value = 'skipped'
             elif not missing and (incoming or entry or job):
                 value = 'waiting_processing'
@@ -167,7 +215,23 @@ class PipelineWorkflow:
                 value = 'waiting_upstream'
             else:
                 value = 'unfinished'
-            result[node] = {'state': value, **inputs}
+            result[node] = {'state': value, **inputs, 'available': registry.instances.get(node, {}).get('available', True)}
+            group = info.get('group')
+            if group and not missing and not registry.instances[node].get('parent_group'):
+                heads = {ident: item['id'] for ident, item in entries.items()}
+                released = {ident: item['id'] for ident, item in published.items()}
+                try:
+                    publication = self._group_result(registry, project, node, heads, released)
+                except ValueError:
+                    result[node]['group_ready'] = False
+                else:
+                    result[node]['group_ready'] = True
+                    if status != 'released' or entry.get('member_versions') != publication['member_versions']:
+                        result[node]['state'] = 'waiting_review'
+            if run:
+                result[node]['run'] = {key: run[key] for key in ('id', 'state', 'job_state')}
+                if current_run and generic:
+                    result[node]['pending_run'] = run['id']
         return result
 
     def _has_new_snapshot(self, snapshot, entry, revision_id, revision):
@@ -222,31 +286,65 @@ class PipelineWorkflow:
             result[row['node']] = activity
         return result
 
+    def _run_summaries(self, project):
+        with self.library.connection() as db:
+            rows = db.execute("""
+                WITH runs AS (
+                    SELECT id, json_extract(metadata,'$.instance') AS node,
+                           json_extract(metadata,'$.state') AS state,
+                           json_extract(metadata,'$.base') AS base,
+                           json_extract(metadata,'$.definition_version') AS version,
+                           coalesce(json_extract(metadata,'$.defaults'), '{}') AS defaults,
+                           json_extract(metadata,'$.input_bindings') AS bindings,
+                           json_extract(metadata,'$.input_sources') AS sources,
+                           CASE WHEN json_extract(metadata,'$.result.state') IN
+                               ('queued','running','cancelling','done','failed','cancelled','interrupted')
+                           THEN json_extract(metadata,'$.result.id') END AS job,
+                           row_number() OVER (PARTITION BY json_extract(metadata,'$.instance')
+                               ORDER BY json_extract(metadata,'$.started_at') DESC, rowid DESC) AS rank
+                    FROM records WHERE kind='workflow-run' AND project_id=? AND json_extract(metadata,'$.primary')
+                )
+                SELECT runs.*, records.state AS job_state FROM runs
+                LEFT JOIN records ON records.kind='job' AND records.id=runs.job WHERE rank=1
+                """, (project,)).fetchall()
+        return {row['node']: dict(row, bindings=json.loads(row['bindings']), sources=json.loads(row['sources']), defaults=json.loads(row['defaults']),
+                                  job_state=row['job_state'] or ('queued' if row['job'] else None)) for row in rows}
+
     def state(self, data):
         project = data.get('project_id')
         with self.resources.lock:
             record = self._project(project)
+            registry = self.registry_for(project)
             heads = self._heads(project)
-            entries = {node: self._entry(project, ident) for node, ident in heads.items() if node in self.registry.nodes}
-            return {'project_id': project, 'roadmap': self.registry.roadmap,
-                    'nodes': entries, 'statuses': self._statuses(project, record, entries)}
+            entries = self._entries(project, heads, registry)
+            published = self._entries(project, self._published(project, heads), registry)
+            return {'project_id': project, 'roadmap': registry.roadmap,
+                    'graph_revision': self.graphs.current(project), 'nodes': entries, 'published': published,
+                    'statuses': self._statuses(registry, project, record, entries, published)}
 
     def inputs(self, data):
         project = data.get('project_id')
         with self.resources.lock:
-            node = self.registry.require_id(data.get('node'))
             record = self._project(project)
+            registry = self.registry_for(project)
+            node = registry.require_id(data.get('node'))
             heads = self._heads(project)
-            available = self._incoming(project, heads, node)
-            entries = {source: self._entry(project, ident) for source, ident in heads.items() if source in self.registry.nodes}
-            status = self._statuses(project, record, entries)[node]
+            published = self._entries(project, self._published(project, heads), registry)
+            available = {source: published[source] for source in registry.upstream[node] if source in published}
+            entries = self._entries(project, heads, registry)
+            status = self._statuses(registry, project, record, entries, published)[node]
             if 'input_sources' in data:
-                selection = self._resolve(node, {source: entry['id'] for source, entry in available.items()},
-                                          entries.get(node), data['input_sources'])
+                selection = self._resolve(registry, node, available, entries.get(node), data['input_sources'])
                 status = {**status, **selection}
-            incoming = {source: available[source] for source in status['received']}
+            received = {}
+            for binding in status['bindings'].values():
+                source = binding['source']
+                references = received.setdefault(source, {})
+                for ref in self._output(registry, source, available[source], binding['output']):
+                    references[ref['kind'], ref['id']] = ref
+            incoming = {source: dict(available[source], references=list(refs.values())) for source, refs in received.items()}
             result = {'project_id': project, 'node': node, 'inputs': list(incoming.values()), 'status': status}
-            if ('background-assets' in self.registry.upstream[node] and 'background-assets' not in incoming
+            if ('background-assets' in registry.upstream[node] and 'background-assets' not in incoming
                     and (version := heads.get('background-assets'))):
                 background = self._entry(project, version)
                 if background['status'] in ('pending', 'refine'):
@@ -258,7 +356,7 @@ class PipelineWorkflow:
                 if draft := result.get('draft_scene_background'):
                     music_inputs['background-assets'] = draft
                 result['music_briefs'] = self._music_briefs(music_inputs)
-        return result
+            return result
 
     def _music_briefs(self, incoming):
         groups = {}
@@ -280,26 +378,33 @@ class PipelineWorkflow:
         """Read the current passed outputs without copying their resources."""
         project = data.get('project_id')
         with self.resources.lock:
-            registry = self.plugins.available_registry if include_inactive and self.plugins else self.registry
-            selected = registry.require_id(data['node']) if 'node' in data else None
             self._project(project)
+            registry = self.registry_for(project)
             heads = self._heads(project)
-            entries = {node: self._entry(project, ident) for node, ident in heads.items() if node in registry.nodes}
+            known = (self.plugins.available_registry.nodes if self.plugins else {})
+            entries = {node: self._entry(project, ident) for node, ident in self._published(project, heads).items()
+                       if include_inactive or node in registry.nodes}
+            selected = data.get('node')
+            if 'node' in data and (not isinstance(selected, str)
+                    or (selected not in registry.nodes and selected not in entries)):
+                registry.require_id(selected)
             items = []
             for node, entry in entries.items():
                 if entry['status'] != 'released' or (selected and node != selected):
                     continue
-                active = node in self.registry.nodes
-                incoming = {source: entries[source]['id'] for source in self.registry.upstream.get(node, [])
+                active = node in registry.nodes and registry.instances.get(node, {}).get('available', True)
+                incoming = {source: entries[source] for source in registry.upstream.get(node, [])
                             if source in entries and entries[source]['status'] == 'released'}
+                definition = registry.nodes.get(node) or known.get(node)
                 references = {(ref['kind'], ref['id']): ref for ref in entry['references']}
                 for ref in entry['references']:
                     if ref['kind'] == 'revision':
                         revision = self.library.get('revision', ref['id'])['metadata']
                         for name, ident in revision.get('assets', {}).items():
                             references.setdefault(('asset', ident), {'kind': 'asset', 'id': ident, 'label': name})
-                items.append({**entry, 'title': registry.nodes[node].title, 'active': active,
-                              'needs_review': active and not self._fresh(entry, self._resolve(node, incoming, entry)),
+                items.append({**entry, 'title': definition.title if definition else entry.get('title', node), 'active': active,
+                              'current_version': heads.get(node, entry['id']),
+                              'needs_review': active and not self._fresh(entry, self._resolve(registry, node, incoming, entry)),
                               'references': list(references.values()),
                               'content': entry['content'] if selected or (include_inactive and not references) else entry['content'][:240]})
         items.sort(key=lambda item: (item['updated'], item['node']), reverse=True)
@@ -330,7 +435,7 @@ class PipelineWorkflow:
 
     def reusable(self, data):
         project = data.get('project_id')
-        registry = self.registry
+        registry = self.registry_for(project)
         node = registry.require_id(data.get('node'))
         self._project(project)
         query = short_text(data.get('query', ''), 200, '搜索词')
@@ -349,11 +454,10 @@ class PipelineWorkflow:
                 }
         return {'project_id': project, 'node': node, 'items': list(items.values())}
 
-    def _references(self, project, node, data):
-        definition = self.registry.nodes[node]
+    def _references(self, project, definition, data, *, limit=20):
         references = data.get('references', [])
-        if not isinstance(references, list) or len(references) > 20:
-            raise ValueError('最多选用 20 个关联产物。')
+        if not isinstance(references, list) or len(references) > limit:
+            raise ValueError(f'最多选用 {limit} 个关联产物。')
         references = list(references)
         capture = data.get('capture_project', False)
         if type(capture) is not bool:
@@ -388,21 +492,28 @@ class PipelineWorkflow:
             raise ValueError('请选用一张可用的实际图片后再通过。')
         return list(result.values())
 
-    def _append(self, project, heads, node, event):
+    def _append(self, project, heads, definition, event):
         links = [('uses_resource', ref['kind'], ref['id']) for ref in event['references']]
         links.extend(('from_node_version', self._version_kind(ident), ident) for ident in event['inputs'].values())
         if event['previous']:
             links.append(('previous_node_version', self._version_kind(event['previous']), event['previous']))
-        ident = self.resources.note('node-version', self.registry.nodes[node].title, event, links, project=project)
-        heads[node] = ident
+        links.extend(('from_group_member', self._version_kind(ident), ident)
+                     for ident in event.get('member_versions', {}).values())
+        if event.get('run_id'):
+            links.append(('from_workflow_run', 'workflow-run', event['run_id']))
+        if event.get('graph_revision'):
+            links.append(('in_workflow_graph', 'workflow-graph', event['graph_revision']))
+        ident = self.resources.note('node-version', definition.title, event, links, project=project)
+        heads[definition.id] = ident
         return self._entry(project, ident)
 
-    def _save_heads(self, project, heads):
+    def _save_heads(self, project, heads, published):
         self.resources._save({
             'kind': 'pipeline', 'id': project, 'label': '项目节点状态',
-            'metadata': {'project_id': project, 'current_versions': heads},
+            'metadata': {'project_id': project, 'current_versions': heads, 'published_versions': published},
             'links': [*self.resources.ownership(project),
-                      *(('current_node_version', self._version_kind(head), head) for head in heads.values())],
+                      *(('current_node_version', self._version_kind(head), head) for head in heads.values()),
+                      *(('published_node_version', self._version_kind(head), head) for head in published.values())],
         })
 
     def _current(self, project, heads, node):
@@ -410,8 +521,7 @@ class PipelineWorkflow:
             return self._entry(project, version)
         return dict(node=node, id='', content='', references=[], inputs={})
 
-    def _output_reference(self, project, node, output):
-        definition = self.registry.nodes[node]
+    def _output_reference(self, project, definition, output):
         if not isinstance(output, dict):
             raise ValueError('节点产物须为对象。')
         if definition.inline_output == 'prompt':
@@ -428,8 +538,8 @@ class PipelineWorkflow:
             return {'kind': 'script', 'id': ident}
         raise ValueError('此节点的产物请通过当前项目版本或资源引用提交。')
 
-    def _check_image_result(self, project, node, references, resolution):
-        if node == 'local-portrait':
+    def _check_image_result(self, project, node, definition, references, resolution):
+        if definition == 'local-portrait':
             characters = set()
             for ref in references:
                 if ref['kind'] != 'asset':
@@ -444,10 +554,9 @@ class PipelineWorkflow:
                     raise ValueError('每个角色请选择一张基准立绘。')
                 characters.add(character)
             return
-        if node not in ('generation', 'background-generation'):
+        if definition not in ('generation', 'background-generation'):
             return
-        model = next(port for port in resolution['ports'] if port['id'] == 'model')
-        selected_version = model['available'][model['selected']]
+        model = resolution['bindings']['model']
         for ref in references:
             kind, ident = ref['kind'], ref['id']
             if kind in ('asset', 'artifact'):
@@ -463,8 +572,217 @@ class PipelineWorkflow:
                 continue
             if job['state'] != 'done':
                 raise ValueError('请等待图像任务完成后再通过。')
-            if options['pipeline_inputs'].get(model['selected']) != selected_version:
+            if options['pipeline_inputs'].get(model['source']) != model['version']:
                 raise ValueError('图像任务使用的模型来源或版本与当前输入口不同，请切换回运行时的来源或重新生成。')
+
+    def _review_run(self, project, definition, current, resolution, run_id, registry):
+        run = self.graphs.read('workflow-run', run_id)['metadata']
+        if (run['project_id'] != project or run['instance'] != definition.id or run['state'] != 'completed'
+                or run['operation'] != definition.method.operation):
+            raise ValueError('请选择此项目和节点实例已完成的主操作。')
+        if run['base'] != current['id'] or run['input_bindings'] != resolution['bindings']:
+            raise ValueError('节点或上游版本已变化，请重新运行后再通过。')
+        pinned = self.graphs.read('workflow-graph', run['graph_revision'])['metadata']
+        old = next(item for item in members(pinned['graph']) if item['id'] == definition.id)
+        info = registry.instances.get(definition.id, {})
+        if old['parameters'] != info.get('parameters', {}) or (info and run['definition_version'] != info['type_version']):
+            raise ValueError('此实例的默认参数或节点类型已变化，请重新运行。')
+        result = run['result']
+        if result.get('state') in ('queued', 'running', 'cancelling', 'done', 'failed', 'cancelled', 'interrupted') and result.get('id'):
+            job = self.library.get('job', result['id'])
+            if job['state'] != 'done' or job['project_id'] != project:
+                raise ValueError('请等待此项目的后台任务完成后再通过。')
+            return result, [{'kind': 'job', 'id': job['id']}]
+        return result, []
+
+    @staticmethod
+    def _named_outputs(references, requested, definition):
+        declared = dict(definition.method.returns)
+        if requested is None:
+            return {next(iter(declared)): references}
+        if (not isinstance(requested, dict) or set(requested) - declared.keys()
+                or not all(isinstance(refs, list) for refs in requested.values())):
+            raise ValueError('输出须按已声明的端口登记资源列表。')
+        known = {(ref['kind'], ref['id']): ref for ref in references}
+        result = {}
+        for port, refs in requested.items():
+            items = {}
+            for ref in refs:
+                if not isinstance(ref, dict) or not isinstance(ref.get('kind'), str) or not isinstance(ref.get('id'), str):
+                    raise ValueError('输出资源须包含类别和 ID。')
+                key = (ref['kind'], ref['id'])
+                if key not in known:
+                    raise ValueError('输出口的资源须包含在本次通过的成果中。')
+                items[key] = known[key]
+            result[port] = list(items.values())
+        return result
+
+    def _member_fresh(self, registry, entry, resolution):
+        if not self._fresh(entry, resolution):
+            return False
+        if not entry.get('run_id'):
+            return True
+        run = self.graphs.read('workflow-run', entry['run_id'])['metadata']
+        info = registry.instances[entry['node']]
+        return run['definition_version'] == info['type_version'] and run.get('defaults', {}) == info['parameters']
+
+    def _group_result(self, registry, project, node, heads, published, selected=None):
+        group = registry.instances[node]['group']
+        member_ids = set(group['members'])
+        approved = self._entries(project, published, registry)
+        visited = {}
+
+        def released(member):
+            if member in visited:
+                return approved[member]
+            if member not in approved:
+                raise ValueError(f'请先通过 Group 内的「{registry.nodes[member].title}」。')
+            entry = approved[member]
+            incoming = {source: approved[source] for source in registry.upstream[member] if source in approved}
+            resolution = self._resolve(registry, member, incoming, entry)
+            if not self._member_fresh(registry, entry, resolution):
+                raise ValueError(f'「{registry.nodes[member].title}」的输入或参数已经变化，请重新审核。')
+            visited[member] = entry['id']
+            for port, binding in resolution['bindings'].items():
+                source, output = binding['source'], binding['output']
+                feedback = any(edge.get('feedback') and edge['source'] == source and edge['output'] == output
+                               for edge in registry.port_edges[member][port])
+                if source in member_ids and not feedback:
+                    released(source)
+            return entry
+
+        outputs, values, refs = {}, {}, {}
+        for name, mapping in group['outputs'].items():
+            node_id, port = mapping['node'], mapping['output']
+            entry = released(node_id)
+            items = self._output(registry, node_id, entry, port)
+            if items is None:
+                raise ValueError(f'公开输出「{name}」还没有通过。')
+            outputs[name] = items
+            refs.update(((ref['kind'], ref['id']), ref) for ref in items)
+            if port in entry.get('output_values', {}):
+                values[name] = entry['output_values'][port]
+
+        root_incoming = {source: approved[source] for source in registry.upstream[node] if source in approved}
+        options = {port['id']: port['options'] for port in registry.describe_ports(node)}
+        actual = {}
+        for name, targets in group['inputs'].items():
+            used = set()
+            for target in targets:
+                member = target['node']
+                if member in visited:
+                    binding = approved[member].get('input_bindings', {}).get(target['input'])
+                    if binding and binding['source'] not in member_ids:
+                        used.add((binding['source'], binding['output']))
+            if len(used) > 1:
+                raise ValueError(f'Group 公开输入「{name}」的内部步骤使用了不同的来源。')
+            if used:
+                source, output = next(iter(used))
+                option = next((key for key, choice in options[name].items()
+                               if choice == {'source': source, 'output': output}), None)
+                if option is None or (selected and name in selected and selected[name] != option):
+                    raise ValueError(f'Group 公开输入「{name}」和已审核的内部步骤不一致。')
+                actual[name] = option
+        resolution = self._resolve(registry, node, root_incoming, self._current(project, heads, node),
+                                   {**(selected or {}), **actual})
+        self._require_inputs(resolution)
+        return dict(status='released', content='', references=list(refs.values()), outputs=outputs,
+                    output_values=values, member_versions=visited, inputs=resolution['received'],
+                    input_bindings=resolution['bindings'],
+                    input_sources={port['id']: port['selected'] for port in resolution['ports']},
+                    targets=[child for child in registry.downstream[node]
+                             if not registry.instances.get(child, {}).get('parent_group')])
+
+    def _sync_group(self, registry, project, parent, decision, member, heads, published, changed):
+        group = registry.instances[parent]['group']
+        previous = self._current(project, heads, parent)
+        released = self._entry(project, published[parent]) if parent in published else {}
+        if decision == 'withdraw' and member in released.get('member_versions', {}):
+            published.pop(parent)
+            event = dict(node=parent, previous=previous['id'], status='refine', decision='withdraw',
+                         content='', references=[], inputs={}, targets=[])
+        elif decision == 'pass' and group['review'] == 'internal':
+            try:
+                event = self._group_result(registry, project, parent, heads, published)
+            except ValueError:
+                return
+            if released.get('member_versions') == event['member_versions'] and released.get('input_bindings') == event['input_bindings']:
+                return
+            event.update(node=parent, previous=previous['id'], decision='pass')
+        else:
+            return
+        event.update(graph_revision=self.graphs.current(project), title=registry.nodes[parent].title)
+        changed[parent] = self._append(project, heads, registry.nodes[parent], event)
+        if event['status'] == 'released':
+            published[parent] = changed[parent]['id']
+
+    def group_next(self, data):
+        project, node = data['project_id'], data['node']
+        with self.resources.lock:
+            self._project(project)
+            registry = self.registry_for(project)
+            group = registry.instances.get(node, {}).get('group')
+            if not group:
+                raise ValueError('请选择项目图中的 Group。')
+            resolution = self.require_ready(data)
+            heads = self._heads(project)
+            published = self._published(project, heads)
+            record = self._project(project)
+            entries = self._entries(project, heads, registry)
+            releases = self._entries(project, published, registry)
+            statuses = self._statuses(registry, project, record, entries, releases)
+            by_member = {member: {} for member in group['members']}
+            for port, binding in resolution['bindings'].items():
+                for target in group['inputs'][port]:
+                    options = next(row['options'] for row in registry.describe_ports(target['node'])
+                                   if row['id'] == target['input'])
+                    for key, source in options.items():
+                        if source['source'] == binding['source'] and source['output'] == binding['output']:
+                            by_member[target['node']][target['input']] = key
+            for member, sources in by_member.items():
+                definition = registry.nodes[member]
+                incoming = self._incoming(registry, project, published, member)
+                selected = self._resolve(registry, member, incoming, entries.get(member), sources)
+                if selected['missing']:
+                    continue
+                status = statuses[member]
+                same = status['bindings'] == selected['bindings']
+                if same and status['state'] in ('processing', 'waiting_review'):
+                    return {'node': member, 'action': 'review' if status['state'] == 'waiting_review' else 'wait',
+                            'input_sources': sources}
+                retry = entries.get(member, {}).get('decision') == 'retry'
+                if retry or member not in releases or not self._member_fresh(registry, releases[member], selected):
+                    return {'node': member, 'action': 'run' if definition.method.operation and status['available']
+                            else 'open', 'input_sources': sources}
+            return {'node': node, 'action': 'complete'}
+
+    def _retain_production_outputs(self, project, operation, previous, resolution, outputs):
+        policies = {
+            'production_voice_profile': ('voice', 'voice-profile', ('character_id',)),
+            'production_voice_take': ('audio', 'asset', ('line_id',)),
+            'production_audio_take': ('audio', 'asset', ('media_role', 'line_id', 'name')),
+            'production_portrait_master': ('portrait', 'asset', ('character_id',)),
+            'production_portrait_review': ('sprites', 'asset', ('character_id', 'media_role', 'variant')),
+            'production_cg_take': ('image', 'asset', ('design_id',)),
+        }
+        if operation not in policies or not previous or not self._fresh(previous, resolution):
+            return outputs
+        port, kind, keys = policies[operation]
+        if operation == 'production_portrait_review' and 'portrait' in outputs:
+            port = 'portrait'
+        if port not in outputs:
+            return outputs
+
+        def identity(ref):
+            metadata = self.library.get(kind, ref['id'])['metadata']
+            data = metadata.get('generation', {}) if kind == 'asset' else metadata
+            return tuple(data.get(key) for key in keys)
+
+        new = outputs[port]
+        replaced = {identity(ref) for ref in new if ref['kind'] == kind}
+        old = previous.get('outputs', {}).get(port, previous['references'])
+        retained = [ref for ref in old if ref['kind'] == kind and identity(ref) not in replaced]
+        return {**outputs, port: [*retained, *new]}
 
     def decide(self, data):
         """Apply an explicit decision from a node workspace."""
@@ -473,49 +791,93 @@ class PipelineWorkflow:
         if decision not in ('retry', 'pass', 'withdraw'):
             raise ValueError('请选择重试或通过。')
         with self.resources.lock:
-            node = self.registry.require_id(data.get('node'))
             self._project(project)
+            registry = self.registry_for(project)
+            node = registry.require_id(data.get('node'))
+            definition = registry.nodes[node]
+            info = registry.instances.get(node, {})
+            graph = self.graphs.current(project)
+            if 'graph_revision' in data and data['graph_revision'] != (graph or ''):
+                raise ValueError('项目工作流已更新，请刷新后再审核。')
+            if decision != 'withdraw' and info.get('available') is False:
+                raise ValueError('请启用或恢复此实例所需的节点类型版本。')
             heads = self._heads(project)
             current = self._current(project, heads, node)
             if data.get('base', '') != current['id']:
                 raise ValueError('节点已有较新的版本，请刷新后再操作。')
-            available = {source: item['id'] for source, item in self._incoming(project, heads, node).items()}
-            resolution = self._resolve(node, available, current, data.get('input_sources'))
+            published = self._published(project, heads)
+            available = self._incoming(registry, project, published, node)
+            selected_sources = data.get('input_sources')
+            if selected_sources is None and 'run_id' in data:
+                selected_sources = self.graphs.read('workflow-run', data['run_id'])['metadata']['input_sources']
+            resolution = self._resolve(registry, node, available, current, selected_sources)
             incoming = resolution['received']
             if decision != 'withdraw':
                 self._require_inputs(resolution)
-            changed = {}
-            if decision == 'pass':
-                targets = list(self.registry.downstream[node])
-                if 'inputs' in data and data['inputs'] != incoming:
+            event = dict(node=node, title=definition.title, previous=current['id'], decision=decision)
+            if graph:
+                event['graph_revision'] = graph
+            if decision == 'pass' and info.get('group'):
+                event.update(self._group_result(registry, project, node, heads, published, selected_sources))
+            elif decision == 'pass':
+                targets = list(registry.downstream[node])
+                if (('inputs' in data and data['inputs'] != incoming)
+                        or ('input_bindings' in data and data['input_bindings'] != resolution['bindings'])):
                     raise ValueError('上游输入已更新，请刷新并复核本节点产物。')
-                changed_inputs = not self._fresh(current, resolution)
-                new_output = (bool(data.get('capture_project')) or bool(data.get('references'))
+                new_output = (bool(data.get('capture_project')) or bool(data.get('references')) or bool(data.get('run_id'))
                               or 'output' in data or data.get('content', current['content']) != current['content'])
-                if changed_inputs and current['id'] and not new_output:
+                if not self._fresh(current, resolution) and current['id'] and not new_output:
                     raise ValueError('上游输入已变化。请重试本节点，或选择新的产物后再通过。')
                 content = short_text(data.get('content', current['content']), 12000, '产物说明')
                 payload = dict(data)
+                run_result, run = {}, {}
+                if 'run_id' in data:
+                    run_result, run_refs = self._review_run(project, definition, current, resolution, data['run_id'], registry)
+                    if 'references' not in payload and run_refs:
+                        payload['references'] = run_refs
+                    run = self.graphs.read('workflow-run', data['run_id'])['metadata']
+                    event.update(run_id=data['run_id'], graph_revision=run['graph_revision'])
                 if 'references' not in payload and not data.get('capture_project') and 'output' not in data:
-                    payload['references'] = current['references']
+                    payload['references'] = current['references'] if not run_result else []
+                run_outputs = run_result.get('output_references', {})
+                if run_outputs and node in published:
+                    previous = self._entry(project, published[node])
+                    run_outputs = self._retain_production_outputs(project, run['operation'], previous, resolution, run_outputs)
+                if run_outputs:
+                    refs = payload.get('references', [])
+                    if not isinstance(refs, list):
+                        raise ValueError('关联产物须为列表。')
+                    payload['references'] = [*refs, *(ref for items in run_outputs.values() for ref in items)]
                 if 'output' in data:
                     refs = payload.get('references', [])
                     if not isinstance(refs, list):
                         raise ValueError('关联产物须为列表。')
-                    payload['references'] = [*refs, self._output_reference(project, node, data['output'])]
-                references = self._references(project, node, payload)
-                self._check_image_result(project, node, references, resolution)
-                if not content and not references:
+                    payload['references'] = [*refs, self._output_reference(project, definition, data['output'])]
+                limit = 2000 if run_outputs and run.get('operation', '').startswith('production_') else 20
+                references = self._references(project, definition, payload, limit=limit)
+                self._check_image_result(project, node, info.get('definition_id', node), references, resolution)
+                values = {port: run_result[port] for port, _ in definition.method.returns if port in run_result}
+                if not content and not references and not values:
                     raise ValueError('请在本节点制作产物，或选择已有产物后再通过。')
-                event = dict(node=node, previous=current['id'], status='released', decision='pass',
-                             content=content, references=references, inputs=incoming, targets=targets,
+                outputs = self._named_outputs(references, run_outputs or data.get('outputs'), definition)
+                for port in values:
+                    outputs.setdefault(port, [])
+                event.update(status='released', content=content, references=references, inputs=incoming,
+                             targets=targets, outputs=outputs, output_values=values,
+                             input_bindings=resolution['bindings'],
                              input_sources={port['id']: port['selected'] for port in resolution['ports']})
             else:
-                event = {key: current[key] for key in ('node', 'content', 'references', 'inputs')}
+                event.update({key: current[key] for key in ('content', 'references', 'inputs')})
                 if event['inputs'] != incoming:
                     event.update(content='', references=[])
-                event.update(previous=current['id'], status='refine', decision=decision, targets=[])
-            changed[node] = self._append(project, heads, node, event)
-            self._save_heads(project, heads)
+                event.update(status='refine', targets=[])
+            updated = self._append(project, heads, definition, event)
+            if decision == 'pass':
+                published[node] = updated['id']
+            elif decision == 'withdraw':
+                published.pop(node, None)
+            changed = {node: updated}
+            if parent := info.get('parent_group'):
+                self._sync_group(registry, project, parent, decision, node, heads, published, changed)
+            self._save_heads(project, heads, published)
             return {'node': node, 'changed': changed, 'next': node}
-

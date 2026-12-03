@@ -1521,7 +1521,7 @@ class ImageToolkit:
             hint = 'NVIDIA 驱动、CUDA 和任务日志' if self.training_backend == 'cuda' else 'macOS 版本、PyTorch MPS 和任务日志'
             raise ValueError(f'训练环境检查失败；请检查{hint}。') from error
 
-    def generate(self, data, *, original=None):
+    def generate(self, data, *, original=None, cg_context=None):
         data = dict(data)
         if project := data.get('project_id'):
             project_config = self.resources.load_project({'id': project})['config']
@@ -1546,6 +1546,9 @@ class ImageToolkit:
             options['pipeline_node'] = data['pipeline_node']
         if original:
             options['replay_of'] = original['id']
+        if cg_context:
+            options['cg_context'] = cg_context
+            options['pipeline_input_sources'] = data['pipeline_input_sources']
 
         def queue(work):
             selected = data.get('prompt_id')

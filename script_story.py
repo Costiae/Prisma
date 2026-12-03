@@ -130,6 +130,9 @@ def _rows(lines, scene, protected):
                 if action == 'expression':
                     action = 'background' if ' as prisma_background' in match[3] else 'portrait'
                 data = {'kind': 'media', 'action': action, 'path': match[2], 'content': value}
+                playback = match[3].strip()
+                if action == 'music' and playback in ('loop', 'noloop'):
+                    data['loop'] = playback == 'loop'
         rows.append({'line': start + 1, 'end': end, **data})
     return rows, indent
 

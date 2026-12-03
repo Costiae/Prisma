@@ -2,11 +2,11 @@
 
 from difflib import unified_diff
 import json
-from pathlib import Path, PurePosixPath, PureWindowsPath
+from pathlib import Path, PurePosixPath
 import re
 import shutil
 
-from prisma import asset_destination, quoted, write_project
+from prisma import asset_destination, quoted, reserved_windows_name, write_project
 from script_screens import SCREEN_FILE, VARIABLE_FILE, render_screens, render_variables, screens_from_source, variables_from_source
 from script_story import cut_project_story, edit_story, inspect_project_story, inspect_story
 
@@ -37,7 +37,7 @@ def project_path(name):
         raise ValueError('工程文件名无效。')
     parts = name.split('/')
     if any(not part or part in ('.', '..') or part.endswith((' ', '.')) or part.startswith(' ')
-           or re.search(r'[\\:<>"|?*\x00-\x1f]', part) or PureWindowsPath(part).is_reserved() for part in parts):
+           or re.search(r'[\\:<>"|?*\x00-\x1f]', part) or reserved_windows_name(part) for part in parts):
         raise ValueError(f'请使用 game/ 下的可移植相对路径「{name}」。')
     return PurePosixPath(name)
 

@@ -6,6 +6,8 @@ import {indentWithTab} from '@codemirror/commands';
 import {openSearchPanel} from '@codemirror/search';
 import {python} from '@codemirror/lang-python';
 import {json} from '@codemirror/lang-json';
+import {HighlightStyle, syntaxHighlighting} from '@codemirror/language';
+import {tags} from '@lezer/highlight';
 
 const rpyCommands = ['label', 'jump', 'call', 'return', 'menu', 'scene', 'show', 'hide', 'with', 'voice',
   'play music', 'play sound', 'stop music', 'define', 'default', 'image', 'transform', 'screen', 'init python'];
@@ -18,10 +20,19 @@ const renpy = ViewPlugin.fromClass(class {
   update(update) { this.decorations = matchCommand.updateDeco(update, this.decorations); }
 }, {decorations: (plugin) => plugin.decorations});
 
+const themedSyntax = syntaxHighlighting(HighlightStyle.define([
+  {tag: tags.comment, color: 'var(--muted)', fontStyle: 'italic'},
+  {tag: [tags.keyword, tags.operatorKeyword, tags.meta], color: 'var(--review)'},
+  {tag: [tags.string, tags.regexp, tags.escape], color: 'var(--success)'},
+  {tag: [tags.number, tags.bool, tags.null, tags.atom], color: 'var(--warning)'},
+  {tag: [tags.definition(tags.variableName), tags.function(tags.variableName), tags.propertyName], color: 'var(--accent)'},
+  {tag: tags.invalid, color: 'var(--danger)'},
+]));
+
 export function openEditor(parent, {onChange, onPosition, onSave, onProjectSearch, labels}) {
   const editing = new Compartment();
   const nonce = document.querySelector('meta[name="prisma-style-nonce"]').content;
-  const common = [basicSetup, EditorState.tabSize.of(4), EditorView.cspNonce.of(nonce),
+  const common = [basicSetup, themedSyntax, EditorState.tabSize.of(4), EditorView.cspNonce.of(nonce),
     EditorView.contentAttributes.of({'aria-label': '工程源码'}),
     EditorView.updateListener.of((update) => {
       if (update.docChanged) onChange(update.state.doc.toString());

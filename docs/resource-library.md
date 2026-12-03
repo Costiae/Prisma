@@ -1,8 +1,47 @@
 # Prisma 资源目录
 
+## 项目工作流
+
+路线图的「项目工作流」打开 Workshop。添加或复制节点后，点击输出口再点输入口接线。节点可以拖动，画布空白处可框选。选中的普通节点可封装成 Group，外部连线自动映射到公开端口。展开 Group 后可编辑子图，改动适用于该图中同一类型的所有 Group 实例。高级编辑可直接修改图 JSON。现有项目打开时可继续使用旧路线图。保存图沿用已有实例 ID 和审核历史，替换或恢复会创建新修订。已开始的运行保留原图版本。
+
+`pipeline_graph` 读取当前图，指定 `template: "visual-novel"`、`"empty"` 或 `"portrait-review"` 可预览模板，指定 `revision` 可读取项目的历史图。调用 `pipeline_graph_save` 时传 `project_id`、`base`（没有已保存版本时用空字符串），再传其中一项 `graph`、`template`、已保存的 `template_id` 或要恢复的 `revision`。从已保存模板编辑后应用时，一并传 `graph` 和 `source_template`。图包含以下字段。
+
+| 字段 | 结构 |
+| --- | --- |
+| `instances` | 实例数组。每项包含稳定的 `id` 和 `type`，可加 `title` 与主操作的默认 `parameters`。内建类型使用 `prisma:<类型ID>`，插件类型使用 `<插件ID>:<类型ID>`。 |
+| `connections` | 连线数组。每项使用 `source`、`output`、`target`、`input` 指定两端的实例和端口，可加 `feedback: true`。旧清单的默认连线可以从模板预览取得。 |
+| `layout` | Workshop 中的位置，以实例 ID 映射到 `{x, y}`。运行路线图根据拓扑自动排版。 |
+| `groups` | 可选的子图定义，以类型 ID 映射到 `title`、`graph`、`inputs`、`outputs` 和 `review`。外层实例类型为 `group:<类型ID>`。 |
+
+节点清单里的 `method.returns` 声明具名输出。`method.bindings` 以参数名映射到 `{"port": "输入口"}` 时，使用该输入口收到的已通过 JSON 值。加上 `kind` 和 `field` 则从已通过的相应资源取字段。一个输入口可连接多个候选输出。若同一来源实例有多条候选连线，选项使用 `来源实例.输出口`。
+
+`pipeline_run` 接收实例 ID、可选的 `input_sources` 和覆盖默认值的 `arguments`，返回 `workflow_run_id`。用 `pipeline_run_read` 按项目和运行 ID 读取锁定的图修订、执行器标识、实参、输入端口和结果。已有专用面板的实例沿用原工作台。新增的可执行实例可在通用工作台填 JSON 参数、运行及查看结果。
+
+对可直接审核的运行，调用 `pipeline_action` 的 `pass` 并传 `run_id`。运行产生的已声明字段成为具名输出。手动审核可以用 `outputs` 将本次通过的资源分配到具名输出口。重试会记录新版本，已发布结果继续供下游使用，直到通过新成果或明确退回发布。停用插件时，已保存的图、端口与审核历史仍可查看。
+
+### Group 与模板交换
+
+Group 的公开输入可映射到一个或多个子节点的具名输入，公开输出映射到一个子节点的具名输出。每个 Group 实例下的节点通过 `<Group 实例>--<子节点实例>` 寻址。一个 Group 定义可供多个实例复用，第一版子图支持普通节点。默认 `review: "internal"` 在相关内部成果均通过后发布公开输出。使用 `"group"` 时，内部审核完成后还要在父节点点「通过」。重跑期间，父图仍可读取上次发布的结果。
+
+内建 `portrait-review` 可分别以在线模型和 ComfyUI 为模型来源，两个 Group 共用通过的角色设计。每组依次合成提示词、生成候选及选图。WebUI 可打开下一步或显式运行它。MCP 的 `pipeline_group_next` 读取下一步，`pipeline_group_step` 启动一个就绪操作，`pipeline_run` 可直接运行指定子节点。候选图和日志保留在各自任务。在线路径和 ComfyUI 路径分别配置。[ComfyUI 连接器](comfyui-local-image.md#prisma-立绘-group)
+
+`pipeline_workshop_validate` 使用运行时编译器检查草稿、端口兼容和循环，并报告需要插件或类型版本的实例。`pipeline_group_pack` 负责框选后的封装。`pipeline_template_save` 创建不可变模板，`pipeline_templates` 列出模板，`pipeline_template_export` 和 `pipeline_template_import` 交换 JSON。导入后可以将同一模板应用到多个项目，各自保存独立图版本。缺插件时图仍可打开，启用兼容版本后可以运行。
+
+### 场景依据与运行用量
+
+「章节梗概」读取已通过的 Scenario。默认按场景提取关键位置的原文，作为可校订提纲。调用 `pipeline_run` 时，`chapter_id` 选择章节，`summaries` 以场景 ID 映射到 `{summary, line_ids}` 以提交校订。每条引用须来自该场景。梗概登记 Scenario 文档和节点版本，供人工确认后通过。制作稿发布时，场景背景、BGM 需求、CG 及角色设计也会记录 Scenario 文档及可对应的台词 ID。
+
+「运行用量」和 `pipeline_usage` 可查看近期工作流运行，也可按实例或运行 ID 查。报告记录服务商实报 Token、粗略输入估算、未知用量、重试、缓存命中、请求及落盘图像数、配音输入字符和关联的通过成果。按章制作复用已通过原文中未变化的批次，前置上下文也是批次输入。选中「本次重新请求模型」或传 `fresh: true` 可另做一次，不覆盖已有缓存。
+
+### 演出绑定与导出验收
+
+WebUI 演出绑定中的「播放音乐」可选择声道默认、循环或只播放一次。通过 MCP 使用 `script_bind` 时，`{"music":{"file":"theme.wav","loop":true}}` 表示循环，布尔值 `false` 表示只播放一次。旧的文件名字符串保持声道默认，`{"music":null}` 停止播放。配音仍通过稳定台词 ID 定位，插入新配音可在该台词替换旧配音。
+
+无模型验收使用同一段 Scenario 导出纯文字和含素材的 ZIP，检查台词位置、素材打包、BGM 播放方式和配音替换。Ren’Py SDK 的 Lint 和运行可从脚本 IDE 使用 `renpy_sdk_start` 启动。播放器应使用实际安装的 SDK 和目标素材验收。
+
 ## 按章制作 Scenario
 
-从 Scenario 节点的「按章制作」读取保存过的原文章节。程序保留原文字句和行号，模型输出编号锚定的场景、说话人、视角、表情、音乐和事件 CG 标注，以及角色的叙事分级。成功批次按输入、模型和参数记录，可用同样参数接着处理。已生成的制作稿从脚本 IDE 审查。源树中的 `production/scenario.json` 是可移植 Scenario，`production/staging.json` 保留演出标注与角色分级，Ren’Py 源码把标注放在对应台词或叙述之前。
+从 Scenario 节点的「按章制作」读取已通过的原文章节。程序保留原文字句和行号，模型输出编号锚定的场景、说话人、视角、表情、音乐和事件 CG 标注，以及角色的叙事分级。成功批次按输入、模型和参数记录，可用同样参数接着处理。已生成的制作稿从脚本 IDE 审查。源树中的 `production/scenario.json` 是可移植 Scenario，`production/staging.json` 保留演出标注与角色分级，Ren’Py 源码把标注放在对应台词或叙述之前。
 
 作品风格、角色设计、场景与事件 CG 声明属于当前项目。背景提示词结合场景声明和作品风格。同一场的音乐切换和事件 CG 都保留原文起点和理由。CG 只为有代表性、情绪强烈且有画面表现力的瞬间声明，制作提示词结合事件构图和 CG 整体风格。角色仅短暂出场且对主线影响有限时，可标为次要角色。次要和待定角色保留对白与角色记录，制作名单只包含明确进入立绘流程的角色。
 
@@ -52,6 +91,38 @@ MCP 用 `script_editor_open` 读取草稿或指定 `revision`，用 `script_edit
 `script_editor_story` 读取全工程的场景与分支，`script_story_edit` 可用 `files` 和 `file` 编辑支持的跨文件跳转，也兼容原来的单文件 `text`。调用 `script_editor_screens` 和 `script_editor_variables` 生成界面与变量源码，`script_editor_history` 和 `script_editor_diff` 读取保存记录和差异，`script_editor_merge` 可预览草稿合并结果。用 `script_editor_variants` 读取或写出变体配置。构建、翻译任务通过 `renpy_sdk_start` 提交，用 `image_job` 查询状态，分别用 `renpy_sdk_builds` 和 `renpy_sdk_translations` 获取结果。
 
 CodeMirror 构建产物随仓库提供，启动 WebUI 时直接加载。修改编辑器引擎后，可在 `web/editor-build/` 运行 `npm ci --ignore-scripts` 和 `npm run build` 重新生成浏览器包及许可证清单。
+
+## 从 Scenario 制作素材并交付
+
+新项目直接使用默认视觉小说路线图。有已保存图的项目可在「项目工作流」预览最新内建「视觉小说」模板，确认修改后保存。使用同一实例 ID 的节点历史可查回。自定义图可以逐项增添上述节点与端口，保留原连线和布局。[图版本与模板](#项目工作流)
+
+| 工作台 | 从输入到通过 | MCP 节点方法 |
+| --- | --- | --- |
+| CharaDesign 母版及立绘差分 | 通过角色设计，导入完成的 PNG 或选择上游 Group 成品。细化、局部修脸和表情差分分别审核，候选可叠图。 | `production_portrait_master` · `production_portrait_submit` · `production_portrait_review` |
+| 事件 CG | 发布 Scenario 制作稿并登记事件需求。按需求生成候选或导入成图，可选择已通过的立绘、背景作为来源。在线生图会加入参考素材已登记的文字描述，预览和审核保留实际参考图 ID。 | `production_cg_submit` · `production_cg_take` |
+| 声音基准和配音 | 为已通过的角色登记音色、语速和说话方向，可关联已通过的人声样例。在配音工作台选择原台词后生成或导入。可填日文读法，同一版输入内重做一句会替换该句的配音。 | `production_voice_profile` · `production_voice_take` |
+| BGM 和音效 | 选 Scenario 台词位置，导入 WAV、MP3、OGG 等支持的音频，或配置 ElevenLabs 后生成并试听。BGM 可用已通过的场景音乐提示词，支持循环。 | `production_audio_take` |
+| 演出与导出 | 演出绑定选择上游已通过素材与台词。通过后打开脚本 IDE，在「发布」检查并导出 Ren’Py ZIP。无素材时可从 Scenario 直接导出纯文字工程。 | `production_bind_asset` · `script_editor_check` · `renpy_export` |
+
+声音基准选择「在线服务商」时使用工作区配置的语音模型，人声样例和表演方向供制作时核对。选择「导入音频」可登记外部配音，无需服务商密钥。BGM 和音效在线入口读取服务进程的 `ELEVENLABS_API_KEY`。已有音频可直接导入。候选生成可能使用服务商额度，选择生成后才发起请求。[立绘制作说明](local-inpainting.md)
+
+上表的 `production_*` 写入方法通过 `pipeline_run` 传 `project_id`、实例 `node`、`operation` 和 `arguments`。用 `production_media_options` 查询可选台词和资源。生成任务用 `image_job` 查看，CG 和立绘候选可用 `image_replay` 复跑。登记结果用工作流运行 ID 调 `pipeline_action` 通过，节点发布后才会出现在下游。
+
+例如给已有的已通过音乐绑定开场句：
+
+```json
+{
+  "project_id": "<project-id>",
+  "node": "cues",
+  "operation": "production_bind_asset",
+  "arguments": {
+    "line_id": "station-open",
+    "asset_id": "<approved-music-asset-id>",
+    "action": "music",
+    "loop": true
+  }
+}
+```
 
 ## 项目路线图
 

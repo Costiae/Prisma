@@ -1,6 +1,8 @@
 """Prisma tools on the same loopback service as the WebUI."""
 
 import base64
+from hashlib import sha256
+import inspect as python_inspect
 import json
 from pathlib import Path
 import re
@@ -15,12 +17,18 @@ from pipeline_nodes import REFERENCE_KINDS
 from pipeline_plugins import PluginManager
 from pipeline_workflow import PipelineWorkflow
 from plugins.local_portrait import LocalPortrait, NODE as LOCAL_PORTRAIT
+from plugins.portrait_workflow import PortraitWorkflow
 from prisma_workflow import StudioWorkflow, inspect, make_archive
+from production_media import ProductionMedia
+from production_images import ProductionImages
 from scenario_production import ScenarioProduction
 from provider_model_info import TEST_OPERATIONS
 from script_editor import ScriptEditor
 from script_story import inspect_story
 from renpy_sdk import RenpySDK
+from workflow_runtime import WorkflowRuntime
+from workflow_workshop import Workshop
+from workflow_usage import WorkflowUsage
 
 
 VERSIONS = ('2025-11-25', '2025-06-18', '2025-03-26')
@@ -62,14 +70,27 @@ def rpc_error(ident, code, message):
     return {'jsonrpc': '2.0', 'id': ident, 'error': {'code': code, 'message': message}}
 
 
-def image_input_sources(mode, sources):
+def image_input_sources(registry, node, mode, sources):
     if sources is not None and not isinstance(sources, dict):
         raise ValueError('输入来源须为对象。')
     selected = dict(sources or {})
-    if mode:
-        source = 'models' if mode == 'local' else 'online'
-        if selected.setdefault('model', source) != source:
-            raise ValueError('图像生成方式与所选模型输入来源不同。')
+    if mode is None:
+        return selected
+    if mode not in ('online', 'local'):
+        raise ValueError('图像生成方式无效。')
+    port = next((port for port in registry.describe_ports(node) if port['id'] == 'model'), None)
+    options = port['options'] if port else {}
+    candidates = [option for option, edge in options.items()
+                  if (registry.instances.get(edge['source'], {}).get('definition_id', edge['source']) == 'models')
+                  == (mode == 'local')]
+    if not candidates:
+        raise ValueError('此节点没有该图像生成方式对应的模型输入。')
+    if 'model' in selected and selected['model'] not in candidates:
+        raise ValueError('图像生成方式与所选模型输入来源不同。')
+    if len(candidates) == 1:
+        selected.setdefault('model', candidates[0])
+    elif 'model' not in selected:
+        raise ValueError('有多个符合的模型输入，请选择来源。')
     return selected
 
 
@@ -79,9 +100,31 @@ class PrismaMCP:
         self.workflow = StudioWorkflow(images.resources)
         self.plugins = PluginManager(images.resources, node_manifests)
         self.pipeline = PipelineWorkflow(images.resources, images.jobs, plugins=self.plugins)
+        self.runtime = WorkflowRuntime(self.pipeline)
+        self.workshop = Workshop(self.pipeline.graphs)
+        self.usage = WorkflowUsage(self.pipeline)
         self.portraits = LocalPortrait(images, self.pipeline)
+        self.portrait_workflow = PortraitWorkflow(images, self.pipeline)
         self.script_editor = ScriptEditor(images.resources, self.pipeline)
         self.production = ScenarioProduction(self.workflow, self.script_editor, images.resources)
+        self.media = ProductionMedia(images, self.pipeline, self.workflow)
+        self.production_images = ProductionImages(self.media, self.portrait_workflow.comfy)
+        self.context_methods = {
+            'production_portrait_master': self.production_images.master,
+            'production_portrait_submit': self.production_images.submit,
+            'production_portrait_review': self.production_images.review,
+            'production_portrait_compare': self.production_images.compare,
+            'production_cg_take': self.production_images.cg,
+            'production_cg_submit': self.production_images.cg_submit,
+            'production_voice_profile': self.media.voice_profile,
+            'production_voice_take': self.media.voice_take,
+            'production_audio_take': self.media.audio_take,
+            'production_bind_asset': self.media.bind,
+            'scenario_chapter_brief': self.production.chapter_brief,
+            'portrait_workflow_prepare': self.portrait_workflow.prepare,
+            'portrait_workflow_generate': self.portrait_workflow.generate,
+            'portrait_workflow_select': self.portrait_workflow.select,
+        }
         self.renpy_sdk = RenpySDK(self.script_editor, self.pipeline, images.jobs)
         self.base_url = base_url
         self.exports = images.home / 'exports'
@@ -89,9 +132,12 @@ class PrismaMCP:
         tool = self.register
         tool('scenario_production_outline', 'List source chapter ranges and accepted production parameters.',
              self.production.outline, {'project_id': JOB}, ('project_id',), read_only=True)
+        tool('scenario_chapter_brief', 'Extract scene evidence or save edited summaries against an approved Scenario.',
+             self.production.chapter_brief, {'project_id': JOB, 'chapter_id': TEXT, 'summaries': OBJECT},
+             ('project_id',))
         tool('scenario_production_generate', 'Generate source-anchored staging, CG declarations and character roles for a chapter range.',
              self.production.generate, {'project_id': JOB, 'chapter_start': INT, 'chapter_count': INT,
-                'parameters': OBJECT, 'model_override': OBJECT, 'run_id': TEXT}, ('project_id',), open_world=True)
+                'parameters': OBJECT, 'model_override': OBJECT, 'run_id': TEXT, 'fresh': BOOL}, ('project_id',), open_world=True)
         tool('scenario_production_publish', 'Register project asset briefs and open the production draft in the existing Script IDE.',
              self.production.publish, {'project_id': JOB, 'id': TEXT, 'base': TEXT, 'style': OBJECT,
                  'replace_generated': BOOL}, ('project_id', 'id', 'base'))
@@ -148,6 +194,45 @@ class PrismaMCP:
              self.workflow.speech, {'project_id': JOB, 'text': TEXT, 'voice': TEXT, 'speed': schema('number'),
                                   'line_id': TEXT, 'run_id': TEXT, 'model_override': row({'provider_id': TEXT, 'model': TEXT}, ('provider_id', 'model'))},
              ('project_id', 'text', 'voice'), open_world=True)
+        tool('production_portrait_master', 'Register a selected PNG and approved character design as a portrait master.',
+             self.production_images.master, {'project_id': JOB, 'character_id': TEXT, 'asset_id': TEXT, 'notes': TEXT},
+             ('project_id', 'character_id'))
+        portrait_edit = {'project_id': JOB, 'base_asset_id': TEXT, 'stage': enum('hires', 'face', 'expression'), 'variant': TEXT}
+        tool('production_portrait_submit', 'Render a high-resolution or masked portrait candidate in local ComfyUI.',
+             self.production_images.submit, {**portrait_edit, 'mask_asset_id': TEXT, 'prompt': TEXT, 'negative': TEXT,
+                 'seed': INT, 'steps': INT, 'cfg': schema('number'), 'weight': schema('number'), 'denoise': schema('number'), 'replay_of': JOB},
+             ('project_id', 'prompt'), open_world=True)
+        tool('production_portrait_review', 'Register a generated or imported portrait variant with its approved source.',
+             self.production_images.review, {**portrait_edit, 'asset_id': TEXT, 'job_id': JOB, 'filename': TEXT,
+                 'notes': TEXT}, ('project_id',))
+        tool('production_portrait_compare', 'Read canvas dimensions for an approved portrait source and a PNG candidate.',
+             self.production_images.compare, {'project_id': JOB, 'base_asset_id': TEXT, 'asset_id': TEXT},
+             ('project_id', 'asset_id'), read_only=True)
+        cg_args = {'project_id': JOB, 'design_id': TEXT, 'portrait_asset_id': TEXT, 'background_asset_id': TEXT}
+        tool('production_cg_submit', 'Start online event CG rendering from an approved Scenario and design prompt.',
+             self.production_images.cg_submit, {**cg_args, 'prompt': TEXT, 'size': TEXT, 'quality': TEXT,
+                 'model_override': OBJECT, 'replay_of': JOB}, ('project_id', 'design_id'), open_world=True)
+        tool('production_cg_take', 'Register an event CG candidate against its approved Scenario and optional reference images.',
+             self.production_images.cg, {**cg_args, 'asset_id': TEXT, 'job_id': JOB, 'filename': TEXT},
+             ('project_id', 'design_id'))
+        tool('production_voice_profile', 'Prepare a reusable voice for an approved character.',
+             self.media.voice_profile, {'project_id': JOB, 'character_id': TEXT, 'voice': TEXT, 'engine': enum('provider', 'import'),
+                 'speed': schema('number'), 'direction': TEXT, 'model_override': OBJECT, 'reference_asset': TEXT},
+             ('project_id', 'character_id', 'voice'))
+        tool('production_voice_take', 'Generate or register a take for an approved dialogue line with its approved voice.',
+             self.media.voice_take, {'project_id': JOB, 'line_id': TEXT, 'profile_id': TEXT, 'text': TEXT,
+                                     'asset_id': TEXT, 'run_id': TEXT}, ('project_id', 'line_id'), open_world=True)
+        tool('production_audio_take', 'Generate or register BGM or a sound effect for a specific approved Scenario line.',
+             self.media.audio_take, {'project_id': JOB, 'line_id': TEXT, 'engine': enum('import', 'elevenlabs'),
+                 'asset_id': TEXT, 'name': TEXT, 'prompt': TEXT, 'seconds': schema('number'), 'loop': BOOL},
+             ('project_id', 'line_id', 'name'), open_world=True)
+        tool('production_media_options', 'Read the approved inputs, dialogue and owned media for a production workbench.',
+             self.media.options, {'project_id': JOB, 'node': TEXT, 'input_sources': OBJECT, 'query': TEXT},
+             ('project_id', 'node'), read_only=True)
+        tool('production_bind_asset', 'Bind an approved project asset to a stable dialogue or narration line.',
+             self.media.bind, {'project_id': JOB, 'line_id': TEXT, 'asset_id': TEXT,
+                 'action': enum('background', 'show', 'music', 'sound', 'voice'), 'actor': TEXT, 'loop': BOOL,
+                 'base_revision': TEXT}, ('project_id', 'line_id', 'asset_id', 'action'))
         tool('generation_log', 'Read Scenario or speech run history, request phases, token usage and optional failure evidence.',
              self.workflow.generation_log, {'project_id': JOB, 'node': enum('scenario', 'voice-assets'),
                                             'run_id': TEXT, 'request_id': TEXT, 'include_response': BOOL,
@@ -282,6 +367,19 @@ class PrismaMCP:
              self.portraits.generate, {'project_id': JOB, 'plan_id': TEXT}, ('project_id', 'plan_id'))
         tool('image_portrait_select', 'Register a portrait candidate as durable media for the parent node review.',
              self.portraits.select, {'project_id': JOB, 'job_id': JOB, 'name': TEXT}, ('project_id', 'job_id', 'name'))
+        tool('portrait_workflow_prepare', 'Prepare a portrait plan from approved workflow port bindings.',
+             self.portrait_workflow.prepare, {'project_id': JOB, 'character_id': TEXT, 'positive_style': TEXT,
+                 'negative_style': TEXT, 'count': INT, 'seed': schema(['integer', 'null']), 'size': TEXT,
+                 'quality': TEXT, 'width': INT, 'height': INT, 'steps': INT, 'cfg': schema('number'),
+                 'weight': schema('number')}, ('project_id',))
+        tool('portrait_workflow_generate', 'Generate portrait candidates from the approved plan bound to this workflow instance.',
+             self.portrait_workflow.generate, {'project_id': JOB}, ('project_id',), open_world=True)
+        tool('portrait_workflow_select', 'Register a selected candidate from the approved job bound to this workflow instance.',
+             self.portrait_workflow.select, {'project_id': JOB, 'name': TEXT}, ('project_id',))
+        tool('pipeline_group_next', 'Read the next action in a Group using the chosen public input sources.',
+             self.pipeline.group_next, {**stage, 'input_sources': OBJECT}, ('project_id', 'node'), read_only=True)
+        tool('pipeline_group_step', 'Advance one ready operation in a Group. Generated results still need review.',
+             self.group_step, {**stage, 'input_sources': OBJECT, 'arguments': OBJECT}, ('project_id', 'node'), open_world=True)
         tool('pipeline_state', 'Read the project graph, current result versions, and node lifecycle states with received input versions and missing inputs.',
              self.pipeline.state, {'project_id': JOB}, ('project_id',), read_only=True)
         tool('pipeline_inputs', 'Read passed upstream versions and available scene background drafts separately.',
@@ -289,10 +387,33 @@ class PrismaMCP:
         tool('pipeline_check', 'Check all required node input ports before executing a node. Optionally select an approved source per port.',
              self.pipeline.require_ready, {**stage, 'input_sources': OBJECT}, ('project_id', 'node'), read_only=True)
         tool('pipeline_describe', 'Read the node method, workflow parameter types, declared outputs and accepted tool arguments.',
-             self.describe_node, {'node': TEXT}, ('node',), read_only=True)
+             self.describe_node, stage, ('node',), read_only=True)
         tool('pipeline_run', 'Run the declared method of a project node once its inputs are ready. Results still require approval.',
              self.run_node, {**stage, 'operation': TEXT, 'arguments': OBJECT, 'input_sources': OBJECT},
              ('project_id', 'node'), open_world=True)
+        tool('pipeline_graph', 'Read a project workflow or preview a built-in template.',
+             self.pipeline.graphs.describe, {'project_id': JOB, 'template': enum('visual-novel', 'empty', 'portrait-review'),
+                                              'revision': TEXT}, ('project_id',), read_only=True)
+        tool('pipeline_graph_save', 'Save a project workflow graph, adopt a built-in template, or restore a prior graph revision.',
+             self.pipeline.graphs.save, {'project_id': JOB, 'base': TEXT, 'graph': OBJECT,
+                                        'template': enum('visual-novel', 'empty', 'portrait-review'), 'template_id': TEXT, 'source_template': TEXT, 'revision': TEXT}, ('project_id', 'base'))
+        workshop = {'project_id': JOB, 'graph': OBJECT, 'template_id': TEXT}
+        tool('pipeline_workshop_validate', 'Validate a draft with the runtime compiler and list node port signatures.',
+             self.workshop.validate, workshop, read_only=True)
+        tool('pipeline_group_pack', 'Encapsulate selected instances and map all boundary edges to public ports.',
+             self.workshop.pack, {**workshop, 'id': TEXT, 'title': TEXT, 'review': enum('internal', 'group'),
+                                  'nodes': schema('array', items=TEXT)}, ('graph', 'id', 'nodes'))
+        tool('pipeline_template_save', 'Save a versioned template from a validated graph.',
+             self.workshop.save_template, {**workshop, 'name': TEXT}, ('graph', 'name'))
+        tool('pipeline_templates', 'List saved workflow templates.', self.workshop.list_templates, {}, read_only=True)
+        tool('pipeline_template_export', 'Export a portable graph and node signatures.',
+             self.workshop.export_template, {'id': TEXT}, ('id',), read_only=True)
+        tool('pipeline_template_import', 'Import and validate a portable Prisma workflow template.',
+             self.workshop.import_template, {'template': OBJECT}, ('template',))
+        tool('pipeline_usage', 'Read reported provider usage, coarse estimates, cache hits, media units, and approved output references.',
+             self.usage.read, {**stage, 'run_id': JOB}, ('project_id',), read_only=True)
+        tool('pipeline_run_read', 'Read the locked inputs, parameters and result of a node instance run.',
+             self.runtime.read, {'project_id': JOB, 'run_id': JOB}, ('project_id', 'run_id'), read_only=True)
         tool('pipeline_approved', 'List current approved project outputs and their resource IDs. Specify a node to read its full output notes. needs_review indicates changed upstream versions.',
              self.pipeline.approved, stage, ('project_id',), read_only=True)
         tool('pipeline_approved_assets', 'List approved project assets with type categories and every source node version.',
@@ -303,7 +424,8 @@ class PrismaMCP:
              self.pipeline.decide, {**stage, 'decision': enum('retry', 'pass', 'withdraw'), 'base': TEXT,
                  'content': TEXT,
                  'references': schema('array', items=OBJECT), 'capture_project': BOOL,
-                 'output': OBJECT, 'inputs': OBJECT, 'input_sources': OBJECT}, ('project_id', 'node', 'decision', 'base'))
+                 'output': OBJECT, 'outputs': OBJECT, 'inputs': OBJECT, 'input_sources': OBJECT,
+                 'input_bindings': OBJECT, 'run_id': JOB, 'graph_revision': TEXT}, ('project_id', 'node', 'decision', 'base'))
         tool('asset_import', 'Register media from base64, reuse an existing asset by library ID, or reuse a generated image.',
              images.import_workspace_asset, {'name': TEXT, 'data': TEXT, 'artifact': IMAGE_ASSET, 'library_id': TEXT,
                                               'project_id': JOB})
@@ -343,7 +465,7 @@ class PrismaMCP:
                                'base_model': enum('sd1', 'sdxl', 'anima'), 'width': INT,
                                'height': INT, 'steps': INT, 'cfg': schema('number'), 'sampler': enum(*SAMPLERS),
                                'weight': schema('number'), 'seed': schema(['integer', 'null']), 'prompt_id': TEXT,
-                               'project_id': JOB, 'pipeline_node': enum('generation', 'background-generation')},
+                               'project_id': JOB, 'pipeline_node': TEXT},
              ('prompt',), open_world=True)
         tool('image_job', 'Read a job state, parameters, input hashes, log tail, and artifact links by job ID.',
              self.job, {'id': JOB}, ('id',), read_only=True)
@@ -362,7 +484,7 @@ class PrismaMCP:
                            'files': schema('object', additionalProperties=TEXT), 'config': PROJECT_CONFIG,
                            'project_title': TEXT, 'script_id': TEXT,
                            'asset_ids': schema('object', additionalProperties=TEXT), 'project_id': JOB})
-        for node in self.plugins.available_registry.nodes.values():
+        for node in self.plugins.types.values():
             missing = set(node.method.operations) - self.tools.keys()
             if missing:
                 raise ValueError(f'{node.id} 声明了未注册的方法：{", ".join(sorted(missing))}。')
@@ -397,7 +519,7 @@ class PrismaMCP:
                                                           openWorldHint=open_world)))
 
     def describe_node(self, data):
-        registry = self.pipeline.registry
+        registry = self.pipeline.registry_for(data.get('project_id'))
         node = registry.nodes[registry.require_id(data.get('node'))]
         description = registry.describe_node(node)
         description['method']['arguments'] = {name: self.tools[name][1]['inputSchema']
@@ -405,53 +527,76 @@ class PrismaMCP:
         return description
 
     def run_node(self, data):
-        registry = self.pipeline.registry
-        node = registry.nodes[registry.require_id(data.get('node'))]
-        operation = data.get('operation') or node.method.operation
-        if operation not in node.method.operations or operation in ('pipeline_run', 'pipeline_action'):
-            raise ValueError('此节点没有该运行方法。手动成果通过节点审核提交。')
-        arguments = data.get('arguments', {})
-        if not isinstance(arguments, dict):
-            raise ValueError('方法参数须为对象。')
-        arguments = dict(arguments, project_id=data['project_id'])
-        input_sources = data.get('input_sources')
-        if input_sources is not None and not isinstance(input_sources, dict):
-            raise ValueError('输入来源须为对象。')
-        if operation == 'image_generate':
-            input_sources = image_input_sources(arguments.get('mode'), input_sources)
-        request = dict(data, input_sources=input_sources or {})
-        with self.images.resources.lock:
-            resolution = self.pipeline.require_ready(request)
-            if operation == node.method.operation and any(arg not in arguments for arg, *_ in node.method.bindings):
-                result = self.pipeline.inputs(request)
-                sources = {port['id']: port['selected'] for port in result['status']['ports']}
-                entries = {entry['node']: entry for entry in result['inputs']}
-                for arg, port, kind, field in node.method.bindings:
-                    if arg in arguments:
-                        continue
-                    entry = entries.get(sources[port], {})
-                    ref = next((ref for ref in entry.get('references', []) if ref['kind'] == kind), None)
-                    if ref:
-                        metadata = self.images.library_item(ref)['metadata']
-                        if field in metadata:
-                            arguments[arg] = metadata[field]
-        return self.invoke(operation, arguments,
-                           node=node.id, input_sources=input_sources, expected_inputs=resolution['received'])
+        return self.runtime.run(data, self.invoke_node, self.select_node_inputs, self.executor_identity)
 
-    def run_operation(self, name, args, handler, *, node=None, input_sources=None, expected_inputs=None):
-        registry = self.pipeline.registry
+    def group_step(self, data):
+        result = self.pipeline.group_next(data)
+        if result['action'] == 'run':
+            run = self.run_node({'project_id': data['project_id'], 'node': result['node'],
+                                 'input_sources': result['input_sources'], 'arguments': data.get('arguments', {})})
+            result['run'] = run
+        return result
+
+    def executor_identity(self, operation):
+        handler, _ = self.tools[operation]
+        result = {'module': handler.__module__, 'name': handler.__qualname__}
+        try:
+            source = python_inspect.getsourcefile(handler)
+            if source:
+                result['sha256'] = sha256(Path(source).read_bytes()).hexdigest()
+        except (OSError, TypeError):
+            pass
+        return result
+
+    @staticmethod
+    def select_node_inputs(registry, node, operation, arguments, sources):
+        if operation == 'image_generate':
+            return image_input_sources(registry, node, arguments.get('mode'), sources)
+        return sources
+
+    def invoke_node(self, operation, project, args, node, sources, bindings, graph):
+        arguments = dict(args)
+        if 'project_id' in self.tools[operation][1]['inputSchema']['properties']:
+            arguments['project_id'] = project
+        return self.invoke(operation, arguments, node=node, input_sources=sources,
+                           expected_bindings=bindings, graph=graph, project=project)
+
+    def run_operation(self, name, args, handler, *, node=None, input_sources=None, expected_bindings=None,
+                      graph=None, project=None):
+        project = project or args.get('project_id')
+        registry = self.pipeline.registry_for(project)
         declared = self.plugins.available_registry.operations.get(name, ())
-        project = args.get('project_id')
 
         def ready(node, sources):
-            result = self.pipeline.require_ready({'project_id': project, 'node': node, 'input_sources': sources})
-            if expected_inputs is not None and result['received'] != expected_inputs:
-                raise ValueError('上游输入版本已变化，请刷新后重新运行。')
-            return result
+            with self.images.resources.lock:
+                result = self.pipeline.require_ready({'project_id': project, 'node': node, 'input_sources': sources})
+                if expected_bindings is not None and (result['bindings'] != expected_bindings
+                        or self.pipeline.graphs.current(project) != graph):
+                    raise ValueError('工作流或上游输入版本已变化，请刷新后重新运行。')
+                return result
+
+        if name in self.context_methods:
+            if not node or node not in registry.operations.get(name, ()):
+                raise ValueError('请通过 pipeline_run 指定声明了此方法的节点实例。')
+            resolution = ready(node, input_sources)
+            return handler(args, {**resolution, 'registry': registry, 'graph_revision': graph, 'pipeline': self.pipeline})
 
         if name == 'image_replay':
             original = self.images.jobs.get(args['id'])
             options = original['options']
+            if cg := options.get('cg_context'):
+                fields = {f'{port}_asset_id': ident for port, ident in cg['references'].items()}
+                return self.run_node(dict(project_id=options['project_id'], node=options['pipeline_node'],
+                                          operation='production_cg_submit', input_sources=options['pipeline_input_sources'],
+                                          arguments=dict(design_id=cg['design_id'], replay_of=args['id'], **fields)))
+            if options.get('mode') == 'comfyui' and options.get('base_asset_id'):
+                fields = {key: options[key] for key in ('base_asset_id', 'variant', 'negative',
+                          'seed', 'steps', 'cfg', 'weight', 'denoise')}
+                if mask := options.get('mask_asset_id'):
+                    fields['mask_asset_id'] = mask
+                return self.run_node(dict(project_id=options['project_id'], node=options['pipeline_node'],
+                                          operation='production_portrait_submit', input_sources=options['pipeline_input_sources'],
+                                          arguments=dict(prompt=options['positive_character'], replay_of=args['id'], **fields)))
             if original['kind'] == 'generate' and options.get('pipeline_node') == LOCAL_PORTRAIT:
                 project, plan = options['project_id'], options['prompt_id']
                 self.portraits.plan(project, plan)
@@ -464,7 +609,7 @@ class PrismaMCP:
             mode = args.get('mode')
             if mode not in (None, 'local', 'online'):
                 raise ValueError('图像生成方式无效。')
-            if mode == 'local' and 'models' not in registry.nodes:
+            if mode == 'local' and not self.plugins.type_enabled('local-image:models'):
                 raise ValueError('请先在插件管理中启用「本地图像与 LoRA」。')
             args = dict(args)
             if project:
@@ -479,16 +624,21 @@ class PrismaMCP:
                 node = node or args.get('pipeline_node') or ('background-generation' if scene else 'generation')
                 if node not in registry.operations.get(name, ()):
                     raise ValueError('图像生成节点无效。')
-                resolution = ready(node, image_input_sources(mode, input_sources))
-                if node == 'background-generation':
-                    background_version = resolution['received']['background-assets']
-                    background = self.pipeline.inputs({'project_id': project, 'node': node})['inputs']
+                resolution = ready(node, image_input_sources(registry, node, mode, input_sources))
+                definition = registry.instances.get(node, {}).get('definition_id', node)
+                if definition == 'background-generation':
+                    background_version = resolution['bindings']['background-assets']['version']
+                    background = self.pipeline.inputs({'project_id': project, 'node': node,
+                                                       'input_sources': input_sources or {}})['inputs']
                     if not any(entry['id'] == background_version and any(
                             ref['kind'] == 'scene-design' and ref['id'] == scene for ref in entry['references'])
                                for entry in background):
                         raise ValueError('请选用上游已放行的场景背景，再载入提示词。')
-                model = next(port for port in resolution['ports'] if port['id'] == 'model')
-                args['mode'] = 'local' if model['selected'] == 'models' else 'online'
+                source = resolution['bindings']['model']['source']
+                model = registry.instances.get(source, {}).get('definition_id', source)
+                args['mode'] = 'local' if model == 'models' else 'online'
+                if mode and args['mode'] != mode:
+                    raise ValueError('图像生成方式与所选模型输入来源不同。')
                 args['pipeline_inputs'] = resolution['received']
                 args['pipeline_node'] = node
             else:
@@ -498,12 +648,25 @@ class PrismaMCP:
             active = registry.operations.get(name, ())
             if not active:
                 raise ValueError('请先在插件管理中启用此操作所属的插件。')
-            if node is None and len(active) == 1:
-                node = active[0]
+            if node is None:
+                original = [ident for ident in active if ident in declared]
+                if len(original) == 1:
+                    node = original[0]
+                elif len(active) == 1:
+                    node = active[0]
             if node not in active:
                 raise ValueError('此操作须指定一个已启用且声明了该方法的节点。')
         if node and project:
-            ready(node, input_sources)
+            resolution = ready(node, input_sources)
+            if name == 'scenario_production_generate':
+                source = resolution['bindings'].get('raw')
+                entry = self.pipeline._entry(project, source['version']) if source else {}
+                refs = self.pipeline._output(registry, source['source'], entry, source['output']) if source else []
+                ref = next((ref for ref in refs if ref['kind'] == 'source'), None)
+                if not ref:
+                    raise ValueError('请先通过本次制作所用的原文版本。')
+                document = self.images.library.get('source', ref['id'])['metadata']
+                args = dict(args, _approved_raw=document['text'])
         return handler(args)
 
     def save_dataset(self, args):
@@ -616,7 +779,7 @@ class PrismaMCP:
         return {'id': ident, 'path': str(path),
                 'url': f'{self.base_url}/api/exports/{ident}/prisma-renpy.zip'}
 
-    def invoke(self, name, args, *, node=None, input_sources=None, expected_inputs=None):
+    def invoke(self, name, args, *, node=None, input_sources=None, expected_bindings=None, graph=None, project=None):
         if not isinstance(name, str) or name not in self.tools or not isinstance(args, dict):
             raise ValueError('未知工具或参数对象无效。')
         handler, tool = self.tools[name]
@@ -630,7 +793,7 @@ class PrismaMCP:
         if args.get('project_id'):
             self.images.resources.project_record(args['project_id'])
         return self.run_operation(name, args, handler, node=node, input_sources=input_sources,
-                                  expected_inputs=expected_inputs)
+                                  expected_bindings=expected_bindings, graph=graph, project=project)
 
     def call(self, params):
         try:

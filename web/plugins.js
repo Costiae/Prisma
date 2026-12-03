@@ -11,7 +11,8 @@
   let settingsTrigger;
 
   const fields = {models_dir: '底模目录', tools_dir: '推理与训练工具目录', downloads_dir: '安装包缓存目录',
-    pilot_dir: '旧实验目录（可选）', legacy_media_dir: '旧版共享媒体目录（可选）'};
+    pilot_dir: '旧实验目录（可选）', legacy_media_dir: '旧版共享媒体目录（可选）',
+    base_url: '本机 ComfyUI 服务地址', checkpoint: 'Checkpoint 名称', lora: 'LoRA 名称（可选）'};
 
   function element(tag, text, className) {
     const item = document.createElement(tag);
@@ -65,7 +66,8 @@
       });
       field('plugin-settings-fields').replaceChildren(...inputs);
       form.hidden = !inputs.length;
-      settingsStatus.textContent = inputs.length ? '支持绝对路径和相对于工作区的路径。保存后重启 Prisma 应用。'
+      settingsStatus.textContent = inputs.length ? plugin.id === 'comfyui' ? '填写 ComfyUI 模型列表中的名称。保存后立即应用。'
+        : '支持绝对路径和相对于工作区的路径。保存后重启 Prisma 应用。'
         : '此插件没有可编辑的设置。';
       (form.hidden ? field('plugin-settings-close') : form.querySelector('input'))?.focus();
     } catch (error) {
@@ -123,7 +125,7 @@
       return row;
     }));
     if (editing && !result.plugins.some((plugin) => plugin.id === editing.id)) closeSettings(false);
-    syncNodeNavigation(result.nodes);
+    if (!openProject) syncNodeNavigation(result.nodes);
     document.dispatchEvent(new CustomEvent('prisma-plugins-change', {detail: result}));
   }
 
@@ -164,7 +166,7 @@
       const result = await api('save-settings', {id: editing.id, values: Object.fromEntries(new FormData(form))});
       if (current !== settingsSequence) return;
       for (const input of form.querySelectorAll('input')) input.value = result.values[input.name] || '';
-      settingsStatus.textContent = '已保存。重启 Prisma 后应用路径。';
+      settingsStatus.textContent = result.restart_required ? '已保存。重启 Prisma 后应用路径。' : '已保存并应用。';
     } catch (error) {
       if (current !== settingsSequence) return;
       settingsStatus.classList.add('error-text');

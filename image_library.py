@@ -8,7 +8,8 @@ import sqlite3
 
 KINDS = ('project', 'revision', 'source', 'scenario', 'cues', 'prompt', 'image-preset', 'script', 'script-draft', 'asset',
          'tool', 'model', 'lora', 'dataset', 'job', 'artifact', 'export', 'pipeline', 'node-version', 'handoff',
-         'production-plan', 'production-default', 'production-checkpoint', 'character-design', 'scene-design', 'cg-design', 'work-style')
+         'production-plan', 'production-default', 'production-checkpoint', 'character-design', 'scene-design', 'cg-design', 'work-style',
+         'workflow-template', 'workflow-graph', 'workflow-head', 'workflow-run', 'chapter-brief', 'voice-profile')
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS records (

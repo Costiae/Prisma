@@ -5,13 +5,17 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="prisma-style-nonce" content="__PRISMA_STYLE_NONCE__">
   <title>Prisma · 视觉小说工作台</title>
+  <script src="/appearance.js"></script>
   <link rel="stylesheet" href="/app.css">
   <script src="/app.js" defer></script>
   <script src="/plugins.js" defer></script>
   <script src="/providers.js" defer></script>
   <script src="/pipeline-layout.js" defer></script>
   <script src="/pipeline.js" defer></script>
+  <script src="/workshop.js" defer></script>
+  <script src="/media-production.js" defer></script>
   <script src="/images.js" defer></script>
+  <script src="/local-portraits.js" defer></script>
   <script src="/script-workbench.js" defer></script>
   <script src="/script-story.js" defer></script>
   <script src="/editor-engine.js" defer></script>
@@ -44,6 +48,7 @@
       <symbol id="icon-spark" viewBox="0 0 24 24"><path d="M12 2v4m0 12v4M2 12h4m12 0h4m-5-5 2.5-2.5m-15 15L7 17m10 0 2.5 2.5m-15-15L7 7"/><circle cx="12" cy="12" r="3"/></symbol>
       <symbol id="icon-play" viewBox="0 0 24 24"><path d="m9 5 11 7-11 7z"/></symbol>
       <symbol id="icon-copy" viewBox="0 0 24 24"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/></symbol>
+      <symbol id="icon-appearance" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><path fill="currentColor" stroke="none" d="M12 4a8 8 0 0 1 0 16Z"/></symbol>
     </defs>
   </svg>
   <div class="workspace">
@@ -59,6 +64,9 @@
         <button id="project-write" class="text-button" type="button" hidden disabled>立即保存</button>
         <details id="project-save-error" hidden><summary>失败原因</summary><p id="project-save-error-detail"></p></details>
       </div>
+      <button id="appearance-open" class="icon-button appearance-trigger" type="button" aria-haspopup="dialog" aria-controls="appearance-dialog" aria-label="外观设置" title="外观设置">
+        <svg class="ui-icon" aria-hidden="true" focusable="false"><use href="#icon-appearance"></use></svg>
+      </button>
       <button id="project-nav-toggle" class="nav-toggle" type="button" aria-expanded="false" aria-controls="workspace-sidebar" aria-label="展开导航">☰</button>
     </header>
     <aside id="workspace-sidebar" class="workspace-sidebar" aria-label="工作区导航">
@@ -112,6 +120,8 @@
       <section id="projects" class="workspace-view" data-workspace-view="制作路线图" hidden>
         <section id="pipeline" class="pipeline" aria-labelledby="workspace-title">
           <div class="pipeline-heading">
+            <button id="workflow-open" class="text-button" type="button" aria-haspopup="dialog">项目工作流</button>
+            <button id="workflow-usage-open" class="text-button" type="button" aria-haspopup="dialog">运行用量</button>
             <button id="flow-list-toggle" class="text-button" aria-expanded="false" aria-controls="flow-list" type="button">节点列表</button>
             <button id="flow-locate" class="text-button" type="button">定位当前节点</button>
             <div class="flow-zoom" role="group" aria-label="画布缩放">
@@ -121,6 +131,7 @@
             </div>
             <a id="flow-start" class="section-link primary" href="#pipeline-stage" hidden>录入原文</a>
           </div>
+          <p id="flow-empty" class="hint" hidden>当前工作流为空。可在「项目工作流」中载入模板或保存实例。</p>
 
           <div class="flow-workbench">
           <div class="flow-canvas">
@@ -128,8 +139,8 @@
             <div class="flow-graph">
               <svg class="flow-edges" aria-hidden="true">
                 <defs>
-                  <marker id="flow-arrow-live" markerUnits="userSpaceOnUse" markerWidth="10" markerHeight="10" refX="9" refY="5" orient="auto"><path fill="#246042" d="M0 0 L10 5 L0 10 Z" /></marker>
-                  <marker id="flow-arrow-plan" markerUnits="userSpaceOnUse" markerWidth="10" markerHeight="10" refX="9" refY="5" orient="auto"><path fill="#78828E" d="M0 0 L10 5 L0 10 Z" /></marker>
+                  <marker id="flow-arrow-live" markerUnits="userSpaceOnUse" markerWidth="10" markerHeight="10" refX="9" refY="5" orient="auto"><path class="edge-arrow-released" d="M0 0 L10 5 L0 10 Z" /></marker>
+                  <marker id="flow-arrow-plan" markerUnits="userSpaceOnUse" markerWidth="10" markerHeight="10" refX="9" refY="5" orient="auto"><path class="edge-arrow-pending" d="M0 0 L10 5 L0 10 Z" /></marker>
                 </defs>
               </svg>
 
@@ -190,12 +201,39 @@
           <section class="node-tools" id="stage-task-tools" aria-label="节点工具和参数">
             <h3 class="node-section-title" tabindex="-1" id="stage-tools-heading">工具与参数</h3>
             <p id="flow-detail-state" class="hint"></p>
-            <div id="stage-tools" class="node-tool-panels"></div>
+            <p id="stage-group-parent" hidden></p>
+            <div id="stage-tools" class="node-tool-panels">
+              <section id="stage-group-view" class="stage-wide-panel" hidden>
+                <details id="stage-group-details" open>
+                  <summary>Group 内部节点</summary>
+                  <ol id="stage-group-members"></ol>
+                </details>
+                <div class="studio-actions">
+                  <button id="stage-group-next" type="button">打开下一步</button>
+                  <button id="stage-group-run" type="button">运行下一步</button>
+                </div>
+              </section>
+              <form id="stage-runtime-form" class="studio-grid stage-wide-panel" hidden>
+                <label id="stage-runtime-character-field" hidden>已通过的角色<select id="stage-runtime-character"></select></label>
+                <div id="stage-runtime-picks" class="image-gallery studio-wide" hidden></div>
+                <label class="studio-wide">运行参数（JSON）<textarea id="stage-runtime-arguments" rows="5" spellcheck="false"></textarea></label>
+                <details class="studio-wide"><summary>可用参数</summary><pre id="stage-runtime-schema"></pre></details>
+                <div class="studio-actions studio-wide"><button id="stage-runtime-start" class="primary" type="submit">运行节点</button></div>
+              </form>
+            </div>
             <p id="stage-manual" class="panel" hidden>此节点使用手动制作。可以在成果区填写内容或选用已有产物。</p>
           </section>
           <section class="node-output" id="stage-task-output" aria-labelledby="stage-output-heading">
             <h3 id="stage-output-heading">本节点成果</h3>
             <p id="flow-detail-output" class="hint"></p>
+            <div id="stage-result-panels" class="node-tool-panels"></div>
+            <details id="stage-runtime-details" hidden>
+              <summary>最近一次运行</summary>
+              <p id="stage-runtime-status" class="hint" role="status"></p>
+              <div id="stage-runtime-gallery" class="image-gallery"></div>
+              <details id="stage-runtime-log" hidden><summary>任务日志</summary><pre></pre></details>
+              <pre id="stage-runtime-result"></pre>
+            </details>
             <div id="stage-updated-output"></div>
             <div id="stage-live-preview" hidden></div>
             <details id="stage-version-details" hidden>
@@ -397,6 +435,21 @@
           <p id="plugin-list-status" class="hint" role="status">正在读取插件…</p>
           <ul id="plugin-list" class="plugin-list"></ul>
         </section>
+        <section id="plugin-settings" class="panel" aria-labelledby="plugin-settings-title" hidden>
+          <div class="panel-head">
+            <h2 id="plugin-settings-title">插件设置</h2>
+            <button id="plugin-settings-close" type="button">关闭设置</button>
+          </div>
+          <p id="plugin-settings-status" class="hint" role="status"></p>
+          <form id="plugin-settings-form" hidden>
+            <div id="plugin-settings-fields" class="studio-grid"></div>
+            <div class="studio-actions section-actions"><button class="primary" type="submit">保存设置</button></div>
+          </form>
+        </section>
+        <details id="plugin-removed" class="panel" hidden>
+          <summary>已删除的插件</summary>
+          <ul id="plugin-removed-list" class="plugin-list"></ul>
+        </details>
       </section>
       <section id="api-providers" class="workspace-view" data-workspace-view="模型服务商" hidden>
         <div class="work-grid project-config-grid">
@@ -543,6 +596,7 @@
           <div class="studio-grid">
             <label>起始章节<select id="production-batch-start"></select></label>
             <label>章数<input id="production-batch-count" type="number" min="1" max="12" value="1"></label>
+            <label class="studio-wide"><input type="checkbox" id="production-batch-fresh">本次重新请求模型</label>
           </div>
           <div class="studio-actions">
             <button id="production-batch-run" type="button">生成制作稿</button>
@@ -925,6 +979,9 @@
           </select></label>
           <label id="script-actor-row" hidden>角色<input id="script-actor" type="text"></label>
           <label id="script-asset-row">素材<select id="script-asset"></select></label>
+          <label id="script-loop-row" hidden>循环<select id="script-loop">
+            <option value="">声道默认</option><option value="loop">循环</option><option value="noloop">只播放一次</option>
+          </select></label>
           <div id="script-media" class="script-media"></div>
           <button id="script-insert" class="primary" type="submit" disabled>应用演出动作</button>
         </form>
@@ -1113,7 +1170,176 @@
       </div>
       </section>
       </div>
+      <div hidden>
+        <section id="production-media-tools" class="panel production-media" aria-labelledby="production-media-title">
+          <div class="panel-head"><h3 id="production-media-title">素材制作</h3>
+            <button id="production-media-import" type="button">导入素材</button>
+            <button id="production-media-refresh" type="button">刷新素材</button>
+          </div>
+          <form id="production-media-form">
+            <div id="production-media-fields" class="studio-grid"></div>
+            <div class="studio-actions">
+              <button id="production-media-generate" type="button" hidden>生成候选</button>
+              <button id="production-media-save" class="primary" type="submit">登记候选</button>
+            </div>
+          </form>
+          <p id="production-media-feedback" class="hint" role="status"></p>
+        </section>
+        <section id="production-media-result" class="panel" aria-labelledby="production-media-result-title" hidden>
+          <h3 id="production-media-result-title">素材预览</h3>
+          <div id="production-media-preview"></div>
+        </section>
+        <section id="portrait-compose" class="panel portrait-panel" aria-labelledby="portrait-compose-title">
+          <h4 id="portrait-compose-title">合成提示词</h4>
+          <p id="portrait-status" class="hint" role="status"></p>
+          <div class="studio-grid">
+            <label>已通过的角色<select id="portrait-character"></select></label>
+            <label>模型预设<select id="portrait-preset"></select></label>
+            <label class="studio-wide">角色提示词<textarea id="portrait-character-prompt" rows="3" readonly></textarea></label>
+          </div>
+          <details>
+            <summary>编辑模型预设</summary>
+            <form id="portrait-preset-form" class="studio-grid">
+              <label>预设名称<input name="name" maxlength="80" required></label>
+              <label>底模系列<select name="base_model"><option value="sd1">SD 1.x</option><option value="sdxl">SDXL</option><option value="anima">Anima</option></select></label>
+              <label>LoRA<select name="lora"><option value="">底模</option></select></label>
+              <label>LoRA 强度<input name="weight" type="number" min="0.05" max="1.5" step="0.01" value="0.35" required></label>
+              <label>宽度<input name="width" type="number" min="256" max="1024" step="64" value="512" required></label>
+              <label>高度<input name="height" type="number" min="256" max="1024" step="64" value="896" required></label>
+              <label>步数<input name="steps" type="number" min="1" max="60" value="20" required></label>
+              <label>采样器<select name="sampler"><option value="euler_a">euler_a</option></select></label>
+              <label>CFG<input name="cfg" type="number" min="1" max="15" step="0.1" value="6.5" required></label>
+              <label class="studio-wide">风格正面提示词<textarea name="positive" rows="3" maxlength="4000"></textarea></label>
+              <label class="studio-wide">风格负面提示词<textarea name="negative" rows="3" maxlength="4000"></textarea></label>
+              <div class="studio-actions studio-wide"><button type="submit">保存预设新版本</button></div>
+            </form>
+          </details>
+          <div class="studio-grid">
+            <label>候选张数<input id="portrait-count" type="number" min="1" max="4" value="1" required></label>
+            <label>Seed<input id="portrait-seed" type="number" min="0" max="2147483647" placeholder="留空随机"></label>
+          </div>
+          <div class="studio-actions"><button id="portrait-prepare" type="button" disabled>合成提示词</button></div>
+        </section>
+        <section id="portrait-preview-panel" class="panel portrait-panel" aria-labelledby="portrait-preview-title">
+          <h4 id="portrait-preview-title">提示词预览</h4>
+          <p id="portrait-settings" class="hint">先合成提示词。</p>
+          <div id="portrait-preview" class="studio-grid" hidden>
+            <label class="studio-wide">完整正面提示词<textarea id="portrait-positive" rows="4" readonly></textarea></label>
+            <label class="studio-wide">完整负面提示词<textarea id="portrait-negative" rows="4" readonly></textarea></label>
+          </div>
+        </section>
+        <section id="portrait-generate" class="panel portrait-panel" aria-labelledby="portrait-generate-title">
+          <h4 id="portrait-generate-title">生成候选</h4>
+          <div class="studio-actions"><button id="portrait-run" class="primary" type="button" disabled>生成候选图</button></div>
+        </section>
+        <section id="portrait-select" class="panel portrait-panel" aria-labelledby="portrait-select-title">
+          <h4 id="portrait-select-title">选用立绘</h4>
+          <label class="studio-field">立绘任务<select id="portrait-jobs"></select></label>
+          <p id="portrait-job-status" class="hint" role="status"></p>
+          <div id="portrait-gallery" class="image-gallery"></div>
+          <details id="portrait-log-box" hidden><summary>任务日志</summary><pre id="portrait-log"></pre></details>
+          <ul id="portrait-picked" aria-label="已选用立绘"></ul>
+        </section>
+      </div>
     </main>
+    <dialog id="workflow-usage-dialog" class="project-history-dialog" aria-labelledby="workflow-usage-title">
+      <section class="panel">
+        <div class="project-dialog-heading">
+          <h2 id="workflow-usage-title">运行用量</h2>
+          <form method="dialog"><button type="submit">关闭</button></form>
+        </div>
+        <p id="workflow-usage-summary" class="hint" role="status"></p>
+        <div class="flow-table-wrap" role="region" aria-label="每次运行的用量" tabindex="0">
+          <table class="pipeline-table">
+            <thead><tr><th>节点</th><th>服务商调用</th><th>Token</th><th>媒体</th><th>已通过成果</th></tr></thead>
+            <tbody id="workflow-usage-rows"></tbody>
+          </table>
+        </div>
+      </section>
+    </dialog>
+    <dialog id="workflow-dialog" class="project-history-dialog" aria-labelledby="workflow-title">
+      <section class="panel">
+        <div class="project-dialog-heading">
+          <h2 id="workflow-title">Workshop</h2>
+          <form method="dialog"><button type="submit" aria-label="关闭工作流设置">关闭</button></form>
+        </div>
+        <div class="studio-actions">
+          <button id="workflow-visual" type="button">载入视觉小说模板</button>
+          <button id="workflow-empty" type="button">载入空白模板</button>
+          <button id="workflow-portrait" type="button">载入立绘 Group 模板</button>
+        </div>
+        <form id="workflow-form" class="studio-grid">
+          <div class="studio-wide workshop-template-tools">
+            <label>模板名称<input id="workshop-template-name" maxlength="128"></label>
+            <button id="workshop-template-save" type="button">保存为模板</button>
+            <label>已保存模板<select id="workshop-templates"></select></label>
+            <button id="workshop-template-load" type="button">载入</button>
+            <button id="workshop-template-export" type="button">导出</button>
+            <label class="file-button">导入模板<input id="workshop-template-import" type="file" accept=".json,application/json"></label>
+          </div>
+          <div class="studio-wide workshop-toolbar">
+            <button id="workshop-root" type="button" hidden>返回父图</button>
+            <label>节点类型<select id="workshop-types"></select></label>
+            <button id="workshop-add" type="button">添加</button>
+            <button id="workshop-copy" type="button">复制</button>
+            <button id="workshop-pack" type="button">封装选中节点</button>
+            <button id="workshop-remove" type="button">移除选中节点</button>
+          </div>
+          <div class="studio-wide workshop-workspace">
+            <div id="workshop-scroll" tabindex="0" aria-label="工作流编辑画布">
+              <div id="workshop-canvas"></div>
+            </div>
+            <aside class="workshop-inspector" id="workshop-inspector" hidden>
+              <label>节点名称<input id="workshop-node-title" maxlength="128"></label>
+              <label id="workshop-params-row">默认参数（JSON）<textarea id="workshop-node-params" rows="5" spellcheck="false"></textarea></label>
+              <section id="workshop-group-inspector" hidden>
+                <label>审核方式<select id="workshop-group-review"><option value="internal">内部审核后发布</option><option value="group">整组审核后发布</option></select></label>
+                <button id="workshop-group-open" type="button">展开 Group</button>
+                <pre id="workshop-group-ports"></pre>
+              </section>
+              <div id="workshop-wires" aria-label="节点连线"></div>
+            </aside>
+          </div>
+          <p class="hint studio-wide">点击输出口再点击输入口接线。拖动画布空白处框选，拖动节点可移动位置。</p>
+          <p id="workshop-validation" class="hint studio-wide" role="status"></p>
+          <details class="studio-wide"><summary>编辑图 JSON</summary>
+            <label class="sr-only" for="workflow-graph">工作流图</label>
+            <textarea id="workflow-graph" rows="13" spellcheck="false" required></textarea>
+          </details>
+          <p id="workflow-status" class="hint studio-wide" role="status"></p>
+          <div class="studio-actions studio-wide">
+            <button class="primary" type="submit">保存为当前工作流</button>
+            <button id="workflow-restore" type="button" hidden>恢复上一版本</button>
+          </div>
+        </form>
+      </section>
+    </dialog>
+    <dialog id="appearance-dialog" class="appearance-dialog" aria-labelledby="appearance-title">
+      <header class="appearance-header">
+        <h2 id="appearance-title">外观设置</h2>
+        <form method="dialog">
+          <button class="icon-button" type="submit" aria-label="关闭外观设置"><svg class="ui-icon" aria-hidden="true" focusable="false"><use href="#icon-close"></use></svg></button>
+        </form>
+      </header>
+      <fieldset>
+        <legend>显示模式</legend>
+        <div class="appearance-modes">
+          <label><input class="sr-only" type="radio" name="appearance-mode" value="system" checked><span>跟随系统</span></label>
+          <label><input class="sr-only" type="radio" name="appearance-mode" value="light"><span>明色</span></label>
+          <label><input class="sr-only" type="radio" name="appearance-mode" value="dark"><span>暗色</span></label>
+        </div>
+      </fieldset>
+      <fieldset>
+        <legend>主题色</legend>
+        <div class="appearance-palettes">
+          <label data-palette="cobalt"><input class="sr-only" type="radio" name="appearance-palette" value="cobalt" checked><span><i aria-hidden="true"></i>钴蓝</span></label>
+          <label data-palette="teal"><input class="sr-only" type="radio" name="appearance-palette" value="teal"><span><i aria-hidden="true"></i>青绿</span></label>
+          <label data-palette="iris"><input class="sr-only" type="radio" name="appearance-palette" value="iris"><span><i aria-hidden="true"></i>鸢尾紫</span></label>
+          <label data-palette="amber"><input class="sr-only" type="radio" name="appearance-palette" value="amber"><span><i aria-hidden="true"></i>琥珀</span></label>
+          <label data-palette="rose"><input class="sr-only" type="radio" name="appearance-palette" value="rose"><span><i aria-hidden="true"></i>玫瑰</span></label>
+        </div>
+      </fieldset>
+    </dialog>
     <dialog id="project-history-dialog" class="project-history-dialog" aria-labelledby="project-history-title">
       <section class="panel project-history-panel">
         <div class="project-dialog-heading"><h2 id="project-history-title"><svg class="ui-icon" aria-hidden="true" focusable="false"><use href="#icon-history"></use></svg>写入历史</h2><button id="project-history-close" class="icon-button" type="button" aria-label="关闭"><svg class="ui-icon" aria-hidden="true" focusable="false"><use href="#icon-close"></use></svg></button></div>

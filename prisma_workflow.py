@@ -7,14 +7,14 @@ from uuid import uuid4
 import re
 import json
 import os
-from pathlib import Path, PureWindowsPath
+from pathlib import Path
 import shutil
 import urllib.error
 import urllib.parse
 import urllib.request
 
 from prisma import (CHAPTER_ID, LINE_CUES, anchor_scenario, build_project, decode_mapping, draft_scenario, parse_scenario,
-                    render_script, scenario_document)
+                    render_script, reserved_windows_name, scenario_document)
 from llm_credentials import LocalLlmCredentials
 from api_providers import ApiProviders, api_request
 from generation_log import RunJournal, measured_usage
@@ -51,6 +51,12 @@ def resolve_llm_settings(config, operation):
     elif 'provider_id' in settings and 'base_url' not in settings:
         effective['base_url'] = ''
     return effective
+
+
+def llm_model_ref(settings):
+    if settings.get('provider_id') and settings.get('model'):
+        return {key: settings[key] for key in ('provider_id', 'model')}
+    return None
 
 
 def draft(data):
@@ -380,6 +386,12 @@ def asset_prompt(data):
             'negative': negative}
 
 
+def verify_mp3(blob):
+    if not (blob.startswith(b'ID3') or len(blob) > 2 and blob[0] == 255 and blob[1] & 224 == 224):
+        raise ValueError('音频 API 未返回 MP3。')
+    return blob
+
+
 class StudioWorkflow:
     """Record the shared Scenario operations as workspace resources."""
 
@@ -480,7 +492,7 @@ class StudioWorkflow:
         if mode == 'openai-compatible':
             if not isinstance(speakers, dict) or type(data.get('line_ids', False)) is not bool:
                 raise ValueError('说话人映射或台词 ID 选项无效。')
-            provider, declared = self.providers.resolve_node_model('text', data.get('model_override'))
+            provider, declared = self.providers.resolve_node_model('text', data.get('model_override') or llm_model_ref(settings))
             model = declared['id']
             settings.update(base_url=provider['base_url'], model=model, _api_key=provider['api_key'],
                             _protocol=provider['protocol'])
@@ -513,19 +525,15 @@ class StudioWorkflow:
         if type(speed) not in (int, float) or not 0.25 <= speed <= 4:
             raise ValueError('语速须为 0.25–4。')
         provider, model = self.providers.resolve_node_model('audio', data.get('model_override'))
-        def verify_mp3(blob):
-            if not (blob.startswith(b'ID3') or len(blob) > 2 and blob[0] == 255 and blob[1] & 224 == 224):
-                raise ValueError('音频 API 未返回 MP3。')
-            return blob
-
         blob = event.request(provider, 'audio/speech', {
             'model': model['id'], 'input': text, 'voice': voice, 'speed': speed, 'response_format': 'mp3',
         }, binary=True, limit=16_000_000, timeout=120, parse=verify_mp3,
            context={'label': '日语配音', 'line_id': line_id})
         params = {'provider_id': provider['id'], 'model': model['id'], 'voice': voice,
-                  'speed': speed, 'language': 'ja', 'line_id': line_id, 'text': text}
+                  'speed': speed, 'language': 'ja', 'line_id': line_id, 'text': text, **data.get('_generation', {})}
         fingerprint = sha256(json.dumps(params, ensure_ascii=False).encode()).hexdigest()[:12]
-        return self.resources.register_asset(f'voice-{fingerprint}.mp3', blob=blob, project=project, generation=params)
+        return self.resources.register_asset(f'voice-{fingerprint}.mp3', blob=blob, project=project,
+                                             generation=params, links=data.get('_links', ()))
 
     def llm_status(self, data=None):
         data = data or {}
@@ -689,7 +697,7 @@ def upload_path(directory, name):
     if (
         not isinstance(name, str) or not name or name != name.strip(' .')
         or any(char in '<>:"/\\|?*' or ord(char) < 32 for char in name)
-        or PureWindowsPath(name).is_reserved()
+        or reserved_windows_name(name)
     ):
         raise ValueError('素材文件名须为有效的单个文件名。')
     return directory / name

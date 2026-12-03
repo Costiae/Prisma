@@ -4,7 +4,8 @@ import argparse
 from dataclasses import dataclass, field
 import hashlib
 import json
-from pathlib import Path
+import ntpath
+from pathlib import Path, PureWindowsPath
 import re
 import shutil
 import tempfile
@@ -397,6 +398,12 @@ def resolve_cues(scenes: list[Scene], cues: dict) -> dict:
     return positions
 
 
+def reserved_windows_name(name: str) -> bool:
+    if hasattr(ntpath, 'isreserved'):
+        return ntpath.isreserved(name)
+    return PureWindowsPath(name).is_reserved()
+
+
 def asset_destination(source: Path, suffix: str) -> str:
     with source.open('rb') as stream:
         checksum = hashlib.file_digest(stream, 'sha256').hexdigest()
@@ -493,7 +500,13 @@ def render_script(
                         " as prisma_background at prisma_backdrop zorder 0"
                     )
                 elif action == "music":
-                    statement = "stop music" if value is None else f"play music {asset(value, audio, context)}"
+                    if isinstance(value, dict):
+                        if value.keys() != {"file", "loop"} or type(value["loop"]) is not bool:
+                            raise ValueError(f"{context}: music requires a file and a boolean loop setting")
+                        playback = "loop" if value["loop"] else "noloop"
+                        statement = f"play music {asset(value['file'], audio, context)} {playback}"
+                    else:
+                        statement = "stop music" if value is None else f"play music {asset(value, audio, context)}"
                 elif action == "sound":
                     statement = f"play sound {asset(value, audio, context)}"
                 elif action == "voice":

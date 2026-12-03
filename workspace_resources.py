@@ -4,7 +4,7 @@ import base64
 import hashlib
 import json
 import math
-from pathlib import Path, PureWindowsPath
+from pathlib import Path
 import re
 import secrets
 import tempfile
@@ -12,12 +12,13 @@ import threading
 from urllib.parse import urlparse
 
 from image_library import artifact_id, timestamp
-from prisma import normalize_scenario
+from prisma import normalize_scenario, reserved_windows_name
 
 
 DOCUMENT_KINDS = ('source', 'scenario', 'cues', 'prompt', 'script', 'script-draft', 'revision', 'pipeline', 'node-version',
                   'handoff', 'production-plan', 'production-default', 'production-checkpoint',
-                  'character-design', 'scene-design', 'cg-design', 'work-style', 'image-preset')
+                  'character-design', 'scene-design', 'cg-design', 'work-style', 'image-preset', 'chapter-brief', 'voice-profile')
+WORKFLOW_KINDS = ('workflow-template', 'workflow-graph', 'workflow-head', 'workflow-run')
 MEDIA_TYPES = {
     '.png': 'image', '.jpg': 'image', '.jpeg': 'image', '.webp': 'image',
     '.ogg': 'audio', '.opus': 'audio', '.mp3': 'audio', '.wav': 'audio', '.flac': 'audio',
@@ -165,7 +166,7 @@ def text_title(text, fallback):
 def asset_name(name):
     if (not isinstance(name, str) or not 0 < len(name) <= 160 or name != name.strip(' .')
             or any(char in '<>:"/\\|?*' or ord(char) < 32 for char in name)
-            or PureWindowsPath(name).is_reserved() or Path(name).suffix.lower() not in MEDIA_TYPES):
+            or reserved_windows_name(name) or Path(name).suffix.lower() not in MEDIA_TYPES):
         raise ValueError('素材文件名或格式无效。请使用支持的图片、音频或字体。')
     return name
 
@@ -180,9 +181,13 @@ class WorkspaceResources:
         self.lock = threading.RLock()
 
     def record_path(self, kind, ident):
-        if kind not in (*DOCUMENT_KINDS, 'project', 'asset') or not isinstance(ident, str) or not ID.fullmatch(ident):
+        if kind not in (*DOCUMENT_KINDS, *WORKFLOW_KINDS, 'project', 'asset') or not isinstance(ident, str) or not ID.fullmatch(ident):
             raise ValueError('资源 ID 或类别无效。')
-        return self.records / kind / f'{ident}.json'
+        return self.record_directory(kind) / f'{ident}.json'
+
+    def record_directory(self, kind):
+        root = self.home / 'workspace' / 'workflows' if kind in WORKFLOW_KINDS else self.records
+        return root / kind
 
     @staticmethod
     def ownership(project):
@@ -486,9 +491,10 @@ class WorkspaceResources:
     def refresh(self):
         skipped = 0
         with self.lock:
-            for kind in (*DOCUMENT_KINDS, 'project', 'asset'):
-                for path in (self.records / kind).glob('*.json'):
-                    if not path.resolve().is_relative_to(self.records.resolve()):
+            for kind in (*DOCUMENT_KINDS, *WORKFLOW_KINDS, 'project', 'asset'):
+                directory = self.record_directory(kind)
+                for path in directory.glob('*.json'):
+                    if not path.resolve().is_relative_to(directory.resolve()):
                         continue
                     try:
                         record = json.loads(path.read_text(encoding='utf-8'))

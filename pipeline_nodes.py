@@ -1,7 +1,8 @@
 """The shared node contract and the registry used by Prisma's pipeline."""
 
-from collections import deque
-from dataclasses import dataclass, fields
+from collections import Counter, deque
+from dataclasses import asdict, dataclass, fields
+import hashlib
 import json
 from pathlib import Path
 import re
@@ -10,7 +11,8 @@ from image_library import KINDS
 
 
 SNAPSHOT_KINDS = {'source': 'source', 'scenario': 'scenario', 'cues': 'cues', 'assets': 'revision'}
-REFERENCE_KINDS = tuple(kind for kind in KINDS if kind not in ('project', 'pipeline', 'handoff', 'node-version', 'script-draft'))
+REFERENCE_KINDS = tuple(kind for kind in KINDS if kind not in ('project', 'pipeline', 'handoff', 'node-version', 'script-draft',
+                                                            'workflow-template', 'workflow-graph', 'workflow-head', 'workflow-run'))
 SLUG = re.compile(r'[a-z][a-z0-9]*(?:-[a-z0-9]+)*')
 DEFAULT_REUSE = ('source', 'asset')
 BUILTIN_MANIFEST = Path(__file__).with_name('pipeline-nodes.json')
@@ -19,6 +21,11 @@ LOCAL_IMAGE_MANIFEST = Path(__file__).with_name('plugins') / 'local-image.json'
 
 def is_slug(value):
     return isinstance(value, str) and SLUG.fullmatch(value) is not None
+
+
+def definition_version(node):
+    contract = json.dumps(asdict(node), ensure_ascii=False, sort_keys=True).encode('utf-8')
+    return hashlib.sha256(contract).hexdigest()
 
 
 @dataclass(frozen=True, slots=True)
@@ -68,11 +75,15 @@ class NodeMethod:
     operation: str | None = None
     actions: tuple[str, ...] = ()
     returns: tuple[tuple[str, str], ...] = (('result', 'node-result'),)
-    bindings: tuple[tuple[str, str, str, str], ...] = ()
+    bindings: tuple[tuple[str, str, str | None, str | None], ...] = ()
 
     @property
     def operations(self):
         return (self.operation, *self.actions) if self.operation else self.actions
+
+    def describe_bindings(self):
+        return {arg: dict(port=port, kind=kind, field=field) if kind else {'port': port}
+                for arg, port, kind, field in self.bindings}
 
     @classmethod
     def parse(cls, data):
@@ -85,13 +96,14 @@ class NodeMethod:
         if not isinstance(actions, list) or not isinstance(returns, dict) or not returns:
             raise ValueError('方法动作须为列表，返回项须为非空的名称类型映射。')
         if not isinstance(bindings, dict) or (bindings and not operation) or any(
-                not isinstance(binding, dict) or binding.keys() != {'port', 'kind', 'field'}
-                or not is_slug(binding['port']) or binding['kind'] not in REFERENCE_KINDS
-                or not isinstance(binding['field'], str) or not binding['field']
+                not isinstance(binding, dict) or not is_slug(binding.get('port'))
+                or (binding.keys() != {'port'} and (
+                    binding.keys() != {'port', 'kind', 'field'} or binding['kind'] not in REFERENCE_KINDS
+                    or not isinstance(binding['field'], str) or not binding['field']))
                 for binding in bindings.values()):
-            raise ValueError('方法参数绑定须包含有效的输入口、资源类别和字段。')
+            raise ValueError('方法参数绑定须指定输入口，或同时指定资源类别与字段。')
         method = cls(operation, tuple(actions), tuple(returns.items()), tuple(
-            (arg, binding['port'], binding['kind'], binding['field']) for arg, binding in bindings.items()))
+            (arg, binding['port'], binding.get('kind'), binding.get('field')) for arg, binding in bindings.items()))
         if ('operation' in data and not operation) or any(
                 not isinstance(name, str) or not re.fullmatch(r'[a-z][a-z0-9_]*', name)
                 for name in method.operations):
@@ -151,6 +163,8 @@ class MetaNode:
             raise ValueError(f'未知的节点字段：{", ".join(sorted(unknown))}。')
         if missing := {'id', 'title', 'input', 'output'} - definition.keys():
             raise ValueError(f'缺少节点字段：{", ".join(sorted(missing))}。')
+        if not is_slug(definition['id']):
+            raise ValueError(f'节点类型 ID 无效：{definition["id"]!r}。')
         data = dict(definition)
         for field in ('depends_on', 'input_ports', 'panels', 'steps', 'reuse'):
             if field in data:
@@ -172,7 +186,7 @@ class MetaNode:
         return cls(**data)
 
     def __post_init__(self):
-        if not is_slug(self.id):
+        if not isinstance(self.id, str) or not all(is_slug(part) for part in self.id.split('--')):
             raise ValueError(f'节点 ID 无效：{self.id!r}。')
         for field in ('title', 'input', 'output', 'work_label', 'reuse_label'):
             value = getattr(self, field)
@@ -242,7 +256,7 @@ class MetaNode:
 class NodeRegistry:
     """Resolve all nodes and dependencies once, then share the graph between callers."""
 
-    def __init__(self, definitions, *, inactive=()):
+    def __init__(self, definitions, *, inactive=(), connections=None, instances=None):
         self.nodes = {}
         for node in definitions:
             if not isinstance(node, MetaNode):
@@ -250,7 +264,7 @@ class NodeRegistry:
             if node.id in self.nodes:
                 raise ValueError(f'节点 ID 重复：{node.id}。')
             self.nodes[node.id] = node
-        if not self.nodes:
+        if not self.nodes and connections is None:
             raise ValueError('节点注册表须包含至少一个节点。')
 
         self.upstream = {node: [] for node in self.nodes}
@@ -259,42 +273,61 @@ class NodeRegistry:
         self.forward = {node: [] for node in self.nodes}
         self.ports = {}
         self.operations = {}
+        self.instances = instances or {}
         edges = {}
         inactive = set(inactive)
+        legacy = []
         for node in self.nodes.values():
             for operation in node.method.operations:
                 self.operations.setdefault(operation, []).append(node.id)
             ports = (*node.input_ports, *(NodeInput(edge.source, (edge.source,)) for edge in node.depends_on
-                                           if not edge.feedback))
+                                           if not edge.feedback), *(NodeInput(f'feedback-{edge.source}', (edge.source,),
+                                                                            required=False)
+                                                                    for edge in node.depends_on if edge.feedback))
             if len({port.id for port in ports}) != len(ports):
                 raise ValueError(f'{node.id} 有重复的输入口。')
             self.ports[node.id] = ports
             if any(port not in {item.id for item in ports} for _, port, _, _ in node.method.bindings):
                 raise ValueError(f'{node.id} 的方法参数绑定引用了未知的输入口。')
-            for port in ports:
-                for source in port.sources:
-                    if port.type and source in self.nodes and port.type not in dict(self.nodes[source].method.returns).values():
-                        raise ValueError(f'{source} 的返回类型与 {node.id}.{port.id} 所需的 {port.type} 不兼容。')
-            feeds = [(source, False, port.id) for port in ports for source in port.sources]
-            feeds.extend((edge.source, True, None) for edge in node.depends_on if edge.feedback)
-            for source, feedback, port_id in feeds:
-                if source == node.id or (source not in self.nodes and source not in inactive):
-                    raise ValueError(f'{node.id} 含有未知或无效的依赖：{source}。')
-                if source in inactive:
-                    continue
-                key = (source, node.id)
-                if key in edges:
-                    if feedback or edges[key]['feedback']:
-                        raise ValueError(f'{node.id} 的依赖重复：{source}。')
-                    edges[key]['ports'].append(port_id)
-                    continue
-                self.upstream[node.id].append(source)
-                self.downstream[source].append(node.id)
-                if not feedback:
-                    self.required_upstream[node.id].append(source)
-                    self.forward[source].append(node.id)
-                edges[key] = {'source': source, 'target': node.id, 'feedback': feedback,
-                              'ports': [port_id] if port_id is not None else []}
+            if connections is None:
+                feedback_ports = {f'feedback-{edge.source}' for edge in node.depends_on if edge.feedback}
+                for port in ports:
+                    for source in port.sources:
+                        if source in inactive:
+                            continue
+                        if source not in self.nodes or source == node.id:
+                            raise ValueError(f'{node.id} 含有未知或无效的依赖：{source}。')
+                        returns = self.nodes[source].method.returns
+                        output = next((name for name, kind in returns if not port.type or kind == port.type), None)
+                        legacy.append(dict(source=source, output=output, target=node.id, input=port.id,
+                                           feedback=port.id in feedback_ports))
+
+        self.connections = legacy if connections is None else connections
+        self.port_edges = {node: {port.id: [] for port in ports} for node, ports in self.ports.items()}
+        for edge in self.connections:
+            source, target, output, port_id = (edge[key] for key in ('source', 'target', 'output', 'input'))
+            feedback = edge.get('feedback', False)
+            if source not in self.nodes or target not in self.nodes or (source == target and not feedback):
+                raise ValueError(f'连线引用了无效的节点实例：{source} → {target}。')
+            port = next((port for port in self.ports[target] if port.id == port_id), None)
+            outputs = dict(self.nodes[source].method.returns)
+            if port is None or output not in outputs or port.type and port.type != outputs[output]:
+                raise ValueError(f'端口不存在或类型不匹配：{source}.{output} → {target}.{port_id}。')
+            candidates = self.port_edges[target][port_id]
+            if any(item['source'] == source and item['output'] == output for item in candidates):
+                raise ValueError(f'连线重复：{source}.{output} → {target}.{port_id}。')
+            candidates.append(edge)
+            key = (source, target, feedback)
+            if key not in edges:
+                edges[key] = dict(source=source, target=target, feedback=feedback, ports=[])
+            if port_id not in edges[key]['ports']:
+                edges[key]['ports'].append(port_id)
+            if source not in self.upstream[target]:
+                self.upstream[target].append(source)
+                self.downstream[source].append(target)
+            if not feedback and source not in self.required_upstream[target]:
+                self.required_upstream[target].append(source)
+                self.forward[source].append(target)
 
         degree = {node: len(sources) for node, sources in self.required_upstream.items()}
         remaining = deque(node for node, count in degree.items() if count == 0)
@@ -309,23 +342,32 @@ class NodeRegistry:
         if visited != len(degree):
             raise ValueError('节点依赖存在环。请修正依赖，或将有意的回流边标记为 feedback。')
         self.roadmap = {'nodes': [self.describe_node(node) for node in self.nodes.values()],
-                        'edges': list(edges.values())}
+                        'edges': list(edges.values()), 'connections': self.connections}
 
     def describe_node(self, node):
         parameters = self.describe_ports(node.id)
-        return dict(node.describe(), input_ports=parameters,
+        return dict(node.describe(), **self.instances.get(node.id, {}), input_ports=parameters,
                     method={'operation': node.method.operation, 'actions': list(node.method.actions),
                             'parameters': parameters, 'returns': dict(node.method.returns),
-                            'bindings': {arg: {'port': port, 'kind': kind, 'field': field}
-                                         for arg, port, kind, field in node.method.bindings}})
+                            'bindings': node.method.describe_bindings()})
 
     def describe_ports(self, node):
-        return [{'id': port.id, 'title': port.title or (
-                    self.nodes[port.sources[0]].title if port.sources[0] in self.nodes else port.id),
-                 'required': port.required, 'sources': [source for source in port.sources if source in self.nodes],
-                 'type': port.type or (self.nodes[port.sources[0]].method.returns[0][1]
-                                       if port.sources[0] in self.nodes else 'node-result')}
-                for port in self.ports[node]]
+        result = []
+        for port in self.ports[node]:
+            edges = self.port_edges[node][port.id]
+            sources = [edge['source'] for edge in edges]
+            counts = Counter(sources)
+            options = {f'{source}.{edge["output"]}' if counts[source] > 1 else source:
+                       {key: edge[key] for key in ('source', 'output')}
+                       for source, edge in zip(sources, edges)}
+            required = port.required and (not edges or any(not edge.get('feedback') for edge in edges))
+            default_source = (edges[0]['source'] if edges else port.sources[0])
+            result.append({'id': port.id, 'title': port.title or (
+                self.nodes[default_source].title if default_source in self.nodes else port.id),
+                'required': required, 'sources': list(options), 'options': options,
+                'type': port.type or (dict(self.nodes[default_source].method.returns)[edges[0]['output']]
+                                      if edges else 'node-result')})
+        return result
 
     def require_id(self, value):
         if not isinstance(value, str) or value not in self.nodes:

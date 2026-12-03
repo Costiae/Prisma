@@ -96,6 +96,7 @@ function attachStoryPreview(readScene) {
             layers[row.action === 'background' ? 0 : 1].replaceChildren(image);
           } else {
             const player = get(row.action);
+            if (row.action === 'music') player.loop = row.loop ?? true;
             player.src = url;
             player.play().catch(() => {});
           }

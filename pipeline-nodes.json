@@ -258,9 +258,18 @@
       "output": "cues 记录背景、立绘显示和隐藏、音乐、音效、配音等动作。新版绑定使用稳定台词 ID。",
       "workspace": "script-workbench",
       "snapshot": "cues",
-      "depends_on": [
-        "assets",
-        "scenario"
+      "depends_on": ["scenario"],
+      "input_ports": [
+        {"id": "assets", "sources": ["assets"], "required": false},
+        {"id": "background-generation", "sources": ["background-generation"], "required": false},
+        {"id": "portrait-baseline", "sources": ["portrait-baseline"], "required": false},
+        {"id": "portrait-refine", "sources": ["portrait-refine"], "required": false},
+        {"id": "portrait-face", "sources": ["portrait-face"], "required": false},
+        {"id": "sprite-assets", "sources": ["sprite-assets"], "required": false},
+        {"id": "cg-assets", "sources": ["cg-assets"], "required": false},
+        {"id": "music-assets", "sources": ["music-assets"], "required": false},
+        {"id": "sound-assets", "sources": ["sound-assets"], "required": false},
+        {"id": "voice-assets", "sources": ["voice-assets"], "required": false}
       ],
       "work_label": "编辑演出绑定",
       "reuse": [
@@ -270,14 +279,15 @@
         "script-workbench",
         "script-bind",
         "cue-panel",
-        "script-code"
+        "script-code",
+        "production-media-tools", "production-media-result"
       ],
-      "panel_areas": {"script-code": "results"},
+      "panel_areas": {"production-media-result": "results", "script-code": "results"},
       "retry_control": "script-preview",
       "method": {
-        "operation": "script_bind",
+        "operation": "production_bind_asset",
         "actions": [
-          "script_preview"
+          "script_bind", "script_preview"
         ],
         "returns": {
           "cues": "cues",
@@ -291,9 +301,10 @@
       "input": "Scenario、演出绑定、实际引用的素材和可选字体。",
       "output": "编辑 Ren’Py 工程中的全部源文件和素材路径。保存整个工程版本，通过后可用于原生检查、试玩和导出。",
       "workspace": "script-ide",
-      "depends_on": [
-        "cues",
-        "assets"
+      "depends_on": ["scenario"],
+      "input_ports": [
+        {"id": "cues", "sources": ["cues"], "required": false},
+        {"id": "assets", "sources": ["assets"], "required": false}
       ],
       "work_label": "编辑 Ren’Py 脚本",
       "reuse": [
@@ -344,18 +355,12 @@
     {
       "id": "chapter-brief",
       "title": "章节梗概",
-      "kind": "plan",
-      "input": "Scenario 对应章节的场景与台词。",
-      "output": "拟整理章节事件、人物变化和上下文承接。",
-      "depends_on": [
-        "scenario"
-      ],
-      "reuse_workspace": "assets",
-      "reuse_label": "导入已有素材",
-      "panels": [
-        "asset-panel"
-      ],
+      "input": "已通过的 Scenario 章节、场景和台词。",
+      "output": "带 Scenario 版本和台词依据的场景提纲及作者校订。",
+      "depends_on": ["scenario"],
+      "reuse": ["chapter-brief"],
       "method": {
+        "operation": "scenario_chapter_brief",
         "returns": {
           "brief": "chapter-brief"
         }
@@ -473,13 +478,15 @@
     {
       "id": "music-assets",
       "title": "音乐生成",
-      "kind": "plan",
+      "kind": "live",
       "input": "内容总览的整体曲风、场景背景的 BGM 需求、角色概览的角色曲参考。",
       "output": "按作品曲风、场景和角色制作音乐，并记录音频生成参数和候选文件。",
-      "depends_on": [
-        "content-overview",
-        "background-assets",
-        "character-overview"
+      "depends_on": ["scenario"],
+      "input_ports": [
+        {"id": "content-overview", "sources": ["content-overview"], "required": false},
+        {"id": "background-assets", "sources": ["background-assets"], "required": false},
+        {"id": "character-overview", "sources": ["character-overview"], "required": false},
+        {"id": "music-reference", "sources": ["music-reference"], "required": false}
       ],
       "reuse": [
         "scene-design",
@@ -489,13 +496,29 @@
       "reuse_workspace": "assets",
       "reuse_label": "导入已有素材",
       "panels": [
+        "production-media-tools", "production-media-result",
         "production-registry"
       ],
+      "panel_areas": {"production-media-result": "results"},
+      "retry_control": "production-media-save",
       "method": {
+        "operation": "production_audio_take",
         "returns": {
           "audio": "music-assets"
         }
       }
+    },
+    {
+      "id": "sound-assets",
+      "title": "音效制作",
+      "input": "已通过 Scenario 的事件和台词位置。",
+      "output": "可试听、审核和绑定到台词的音效。",
+      "depends_on": ["scenario"],
+      "reuse": ["asset"],
+      "panels": ["production-media-tools", "production-media-result", "asset-panel"],
+      "panel_areas": {"production-media-result": "results"},
+      "retry_control": "production-media-save",
+      "method": {"operation": "production_audio_take", "returns": {"audio": "sound-assets"}}
     },
     {
       "id": "character-overview",
@@ -543,13 +566,15 @@
     {
       "id": "portrait-baseline",
       "title": "角色基准立绘",
-      "kind": "plan",
+      "kind": "live",
       "input": "角色概览中的立绘对象、作者参考及独立生成的候选。",
-      "output": "拟把人工确认的角色外观、画布和站位登记为可引用的 CharaDesign 母版。",
-      "depends_on": [
-        "character-overview",
-        "character-reference"
+      "output": "将人工确认的角色外观、画布和站位登记为可引用的 CharaDesign 母版。",
+      "depends_on": ["character-overview"],
+      "input_ports": [
+        {"id": "character-reference", "sources": ["character-reference"], "required": false},
+        {"id": "portrait-candidate", "sources": ["local-portrait"], "type": "character-portrait", "required": false}
       ],
+      "required_output": "image",
       "reuse": [
         "character-design",
         "asset",
@@ -558,24 +583,57 @@
       "reuse_workspace": "assets",
       "reuse_label": "导入已有素材",
       "panels": [
+        "production-media-tools", "production-media-result",
         "production-registry",
         "asset-panel"
       ],
+      "panel_areas": {"production-media-result": "results"},
+      "retry_control": "production-media-save",
       "method": {
+        "operation": "production_portrait_master",
         "returns": {
           "portrait": "character-portrait"
         }
       }
     },
     {
+      "id": "portrait-refine",
+      "title": "立绘高分辨率细化",
+      "input": "已通过的 CharaDesign 母版。",
+      "output": "画布等比放大的立绘，记录原始母版和实际任务。",
+      "input_ports": [{"id": "portrait-baseline", "sources": ["portrait-baseline"], "type": "character-portrait"}],
+      "required_output": "image",
+      "reuse": ["asset"],
+      "panels": ["production-media-tools", "production-media-result", "asset-panel"],
+      "panel_areas": {"production-media-result": "results"},
+      "retry_control": "production-media-save",
+      "method": {"operation": "production_portrait_review", "actions": ["production_portrait_submit", "production_portrait_compare"],
+                 "returns": {"portrait": "character-portrait"}}
+    },
+    {
+      "id": "portrait-face",
+      "title": "立绘局部修脸",
+      "input": "已通过的高分辨率立绘或基准母版，以及同画布的局部遮罩。",
+      "output": "检查画布及透明通道后可通过的修脸立绘。",
+      "input_ports": [{"id": "portrait-baseline", "sources": ["portrait-refine", "portrait-baseline"], "type": "character-portrait"}],
+      "required_output": "image",
+      "reuse": ["asset"],
+      "panels": ["production-media-tools", "production-media-result", "asset-panel"],
+      "panel_areas": {"production-media-result": "results"},
+      "retry_control": "production-media-save",
+      "method": {"operation": "production_portrait_review", "actions": ["production_portrait_submit", "production_portrait_compare"],
+                 "returns": {"portrait": "character-portrait"}}
+    },
+    {
       "id": "sprite-assets",
       "title": "立绘表情差分",
-      "kind": "plan",
+      "kind": "live",
       "input": "已确认的 CharaDesign 母版与表情指令。",
-      "output": "拟记录差分使用的母版版本和改动范围。",
+      "output": "用同画布叠图确认站位和局部边缘，登记可用于切换表情的素材。",
       "input_ports": [
-        {"id": "portrait-baseline", "title": "基准立绘", "sources": ["portrait-baseline", "local-portrait"], "type": "character-portrait"}
+        {"id": "portrait-baseline", "title": "基准立绘", "sources": ["portrait-face", "portrait-refine", "portrait-baseline", "local-portrait"], "type": "character-portrait"}
       ],
+      "required_output": "image",
       "reuse": [
         "asset",
         "artifact"
@@ -583,10 +641,15 @@
       "reuse_workspace": "assets",
       "reuse_label": "导入已有素材",
       "panels": [
+        "production-media-tools", "production-media-result",
         "production-registry",
         "asset-panel"
       ],
+      "panel_areas": {"production-media-result": "results"},
+      "retry_control": "production-media-save",
       "method": {
+        "operation": "production_portrait_review",
+        "actions": ["production_portrait_submit", "production_portrait_compare"],
         "returns": {
           "sprites": "character-sprites"
         }
@@ -599,8 +662,10 @@
       "input": "Scenario 中已登记的事件 CG 构图、演出理由与提示词。",
       "output": "事件 CG 图片。选用实际图片后可通过。",
       "required_output": "image",
-      "depends_on": [
-        "scenario"
+      "depends_on": ["scenario"],
+      "input_ports": [
+        {"id": "portrait", "sources": ["portrait-face", "portrait-refine", "portrait-baseline"], "type": "character-portrait", "required": false},
+        {"id": "background", "sources": ["background-generation"], "type": "background-image", "required": false}
       ],
       "reuse": [
         "asset",
@@ -609,10 +674,15 @@
       "reuse_workspace": "assets",
       "reuse_label": "导入已有素材",
       "panels": [
+        "production-media-tools", "production-media-result",
         "production-registry",
         "asset-panel"
       ],
+      "panel_areas": {"production-media-result": "results"},
+      "retry_control": "production-media-save",
       "method": {
+        "operation": "production_cg_take",
+        "actions": ["production_cg_submit"],
         "returns": {
           "image": "cg-image"
         }
@@ -642,12 +712,12 @@
     {
       "id": "voice-baseline",
       "title": "角色声音基准",
-      "kind": "plan",
+      "kind": "live",
       "input": "角色概览和人声参考。",
-      "output": "拟确认角色专属音色、发音、语速和表演规则。",
-      "depends_on": [
-        "character-overview",
-        "voice-reference"
+      "output": "通过角色专属音色、语速和表演说明，供每句配音复用。",
+      "depends_on": ["character-overview"],
+      "input_ports": [
+        {"id": "voice-reference", "sources": ["voice-reference"], "required": false}
       ],
       "reuse": [
         "asset",
@@ -656,9 +726,13 @@
       "reuse_workspace": "assets",
       "reuse_label": "导入已有素材",
       "panels": [
+        "production-media-tools", "production-media-result",
         "asset-panel"
       ],
+      "panel_areas": {"production-media-result": "results"},
+      "retry_control": "production-media-save",
       "method": {
+        "operation": "production_voice_profile",
         "returns": {
           "voice": "character-voice"
         }
@@ -667,11 +741,9 @@
     {
       "id": "voice-assets",
       "title": "台词语音生成",
-      "input": "Provider 使用全局默认音频模型。本地路径可导入已经生成的配音素材。",
+      "input": "已通过的 Scenario 台词和对应角色声线。支持在线合成与外部音频导入。",
       "output": "可试听的 MP3 项目素材，记录模型、声音、语速及填写的台词 ID。",
-      "depends_on": [
-        "voice-baseline"
-      ],
+      "depends_on": ["voice-baseline", "scenario"],
       "reuse": [
         "asset",
         "artifact"
@@ -679,15 +751,18 @@
       "reuse_workspace": "assets",
       "reuse_label": "导入已有素材",
       "panels": [
+        "production-media-tools", "production-media-result",
         "voice-panel",
         "voice-status",
         "voice-preview",
         "voice-request-log",
         "asset-panel"
       ],
-      "panel_areas": {"voice-status": "results", "voice-preview": "results", "voice-request-log": "results", "asset-panel": "results"},
+      "panel_areas": {"production-media-result": "results", "voice-status": "results", "voice-preview": "results", "voice-request-log": "results", "asset-panel": "results"},
+      "retry_control": "production-media-save",
       "method": {
-        "operation": "speech_generate",
+        "operation": "production_voice_take",
+        "actions": ["speech_generate"],
         "returns": {
           "audio": "voice-audio"
         }

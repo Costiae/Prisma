@@ -24,12 +24,15 @@ ROOT = Path(__file__).resolve().parent
 STATIC = {
     "/": ("web/index.html", "text/html; charset=utf-8"),
     "/app.css": ("web/app.css", "text/css; charset=utf-8"),
+    "/appearance.js": ("web/appearance.js", "text/javascript; charset=utf-8"),
     "/app.js": ("web/app.js", "text/javascript; charset=utf-8"),
     "/plugins.js": ("web/plugins.js", "text/javascript; charset=utf-8"),
     "/providers.js": ("web/providers.js", "text/javascript; charset=utf-8"),
     "/images.js": ("web/images.js", "text/javascript; charset=utf-8"),
     "/local-portraits.js": ("web/local-portraits.js", "text/javascript; charset=utf-8"),
     "/pipeline.js": ("web/pipeline.js", "text/javascript; charset=utf-8"),
+    "/workshop.js": ("web/workshop.js", "text/javascript; charset=utf-8"),
+    "/media-production.js": ("web/media-production.js", "text/javascript; charset=utf-8"),
     "/pipeline-layout.js": ("web/pipeline-layout.js", "text/javascript; charset=utf-8"),
     "/script-workbench.js": ("web/script-workbench.js", "text/javascript; charset=utf-8"),
     "/script-ide.js": ("web/script-ide.js", "text/javascript; charset=utf-8"),
@@ -303,6 +306,19 @@ class Handler(BaseHTTPRequestHandler):
                   '/api/pipeline/check': pipeline.require_ready,
                   '/api/pipeline/describe': self.server.mcp.describe_node,
                   '/api/pipeline/run': self.server.mcp.run_node,
+                  '/api/pipeline/group-next': pipeline.group_next,
+                  '/api/pipeline/group-step': self.server.mcp.group_step,
+                  '/api/pipeline/media-options': self.server.mcp.media.options,
+                  '/api/pipeline/workshop': self.server.mcp.workshop.validate,
+                  '/api/pipeline/group-pack': self.server.mcp.workshop.pack,
+                  '/api/pipeline/templates': self.server.mcp.workshop.list_templates,
+                  '/api/pipeline/template-save': self.server.mcp.workshop.save_template,
+                  '/api/pipeline/template-export': self.server.mcp.workshop.export_template,
+                  '/api/pipeline/template-import': self.server.mcp.workshop.import_template,
+                  '/api/pipeline/graph': pipeline.graphs.describe,
+                  '/api/pipeline/graph-save': pipeline.graphs.save,
+                  '/api/pipeline/run-read': self.server.mcp.runtime.read,
+                  '/api/pipeline/usage': self.server.mcp.usage.read,
                   '/api/plugins/list': self.server.mcp.plugins.list,
                   '/api/plugins/set-enabled': self.server.mcp.plugins.set_enabled,
                   '/api/plugins/settings': self.server.mcp.plugins.get_settings,
@@ -395,6 +411,7 @@ def main() -> None:
             base = f'http://127.0.0.1:{server.server_port}'
             try:
                 server.mcp = PrismaMCP(images, base, node_manifests=args.node_manifest)
+                server.mcp.runtime.recover_interrupted()
             except (OSError, ValueError) as error:
                 parser.error(str(error))
             temporary = manifest.with_suffix('.json.part')

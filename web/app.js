@@ -873,7 +873,11 @@ async function generationRequest(node, url, data) {
   const finish = watchRequestLog(node, data.project_id, run_id, {submitting: true});
   document.dispatchEvent(new Event('prisma-pipeline-activity'));
   try {
-    const result = await (await request(url, {...data, run_id})).json();
+    const payload = {...data, run_id};
+    if (payload.model_override == null) delete payload.model_override;
+    const operation = {'/api/draft': 'scenario_draft', '/api/scenario/production/generate': 'scenario_production_generate',
+      '/api/speech/generate': 'speech_generate'}[url];
+    const result = await (await requestNodeMethod(node, payload, operation, url)).json();
     await finish();
     return result;
   } catch (error) {
@@ -1003,6 +1007,7 @@ field('production-batch-run').onclick = (event) => run(event.currentTarget, '正
   const result = await generationRequest('scenario', '/api/scenario/production/generate', {
     ...scope, chapter_start: Number(field('production-batch-start').value),
     chapter_count: field('production-batch-count').valueAsNumber,
+    fresh: field('production-batch-fresh').checked,
     model_override: readProviderRef(field('scenario-run-model').value),
   });
   if (scope.project_id !== openProject?.id) return;
@@ -1275,7 +1280,7 @@ field('draft').addEventListener('click', (event) => {
     if (scenario.value !== previous) throw new Error('生成期间 Scenario 已编辑，请重新生成或先下载当前稿。');
     showScenario(result.scenario);
     reportNodeOutput('scenario', {reference: {kind: 'scenario', id: result.scenario_id},
-      label: '本次生成的 Scenario', fingerprint: editorFingerprint()});
+      label: '本次生成的 Scenario', fingerprint: editorFingerprint(), runId: result.workflow_run_id});
     message(`Scenario 已由${result.model_ref?.model || '本地规则解析'}生成。请校对 ${result.pending.length} 条待确认的对白。`);
   });
 });
@@ -1517,7 +1522,13 @@ field('files').addEventListener('change', async (event) => {
     }
     if (files.length) message('素材已登记到资源目录。');
   } catch (error) { message(error.message, true); }
-  finally { renderFiles(); event.target.disabled = false; }
+  finally {
+    renderFiles();
+    event.target.disabled = false;
+    if (scope.project_id && scope.project_id === openProject?.id) {
+      document.dispatchEvent(new CustomEvent('prisma-project-media-import', {detail: scope.project_id}));
+    }
+  }
 });
 
 let showProjectTrash = false;

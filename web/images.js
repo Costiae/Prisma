@@ -745,9 +745,11 @@
       Object.assign(data, {negative: value('negative'), loras, base_model: selectedLoraFamily(), width, height, cfg: numeric('cfg'),
         steps: numeric('steps'), sampler: value('sampler'), weight: numeric('weight'),
         seed: value('seed') ? numeric('seed') : null});
-    } else Object.assign(data, {
-      model_override: readProviderRef(field('image-node-model').value),
-      size: value('online-size'), quality: value('quality')});
+    } else {
+      const model = readProviderRef(field('image-node-model').value);
+      if (model) data.model_override = model;
+      Object.assign(data, {size: value('online-size'), quality: value('quality')});
+    }
     submitJob('/generate', data);
   };
 

@@ -1,0 +1,101 @@
+{
+  "version": 1,
+  "extends": "MetaNode",
+  "nodes": [
+    {
+      "id": "portrait-comfy-model",
+      "title": "ComfyUI 立绘模型",
+      "input": "在插件管理启用 ComfyUI 连接器并保存本机服务及模型名称。",
+      "output": "已确认可供立绘流程使用的 ComfyUI 模型来源。",
+      "method": {
+        "returns": {
+          "model": "image-model"
+        }
+      },
+      "reuse": []
+    },
+    {
+      "id": "portrait-compose",
+      "title": "合成立绘提示词",
+      "input": "已通过的角色设计和选定的模型来源。",
+      "output": "可复跑的立绘方案。",
+      "input_ports": [
+        {
+          "id": "characters",
+          "title": "角色设计",
+          "sources": [
+            "character-overview"
+          ],
+          "type": "character-designs"
+        },
+        {
+          "id": "model",
+          "title": "图像模型",
+          "sources": [
+            "online",
+            "portrait-comfy-model"
+          ],
+          "type": "image-model"
+        }
+      ],
+      "method": {
+        "operation": "portrait_workflow_prepare",
+        "returns": {
+          "plan": "portrait-plan"
+        }
+      },
+      "reuse": [
+        "prompt"
+      ]
+    },
+    {
+      "id": "portrait-generate",
+      "title": "生成立绘候选",
+      "input": "已确认的立绘方案。",
+      "output": "含日志及候选的图像任务。",
+      "input_ports": [
+        {
+          "id": "plan",
+          "sources": [
+            "portrait-compose"
+          ],
+          "type": "portrait-plan"
+        }
+      ],
+      "method": {
+        "operation": "portrait_workflow_generate",
+        "returns": {
+          "candidates": "portrait-candidates"
+        }
+      },
+      "reuse": [
+        "job"
+      ]
+    },
+    {
+      "id": "portrait-select",
+      "title": "选用立绘",
+      "input": "已检查的立绘候选任务。",
+      "output": "进入项目素材库的立绘。",
+      "input_ports": [
+        {
+          "id": "candidates",
+          "sources": [
+            "portrait-generate"
+          ],
+          "type": "portrait-candidates"
+        }
+      ],
+      "method": {
+        "operation": "portrait_workflow_select",
+        "returns": {
+          "portrait": "character-portrait"
+        }
+      },
+      "required_output": "image",
+      "reuse": [
+        "asset"
+      ]
+    }
+  ]
+}
