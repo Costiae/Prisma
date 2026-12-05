@@ -4,9 +4,9 @@ function attachScriptWorkspace({get, pane, active, api, element, button, operate
   const variableFile = 'prisma_variables.rpy';
   const variantFile = 'prisma-variants.json';
   const edit = get('edit-dialog');
-  const rowKinds = {dialogue: '台词', jump: '跳转', call: '调用场景', screen: '界面命令', pause: '等待', menu: '选项', media: '演出素材',
-    stop: '停止音乐', return: '结束场景', transition: '过渡', source: '源码语句'};
-  const callouts = {added: '新增', changed: '修改', deleted: '删除'};
+  const rowKinds = {dialogue: tr('台词'), jump: tr('跳转'), call: tr('调用场景'), screen: tr('界面命令'), pause: tr('等待'), menu: tr('选项'), media: tr('演出素材'),
+    stop: tr('停止音乐'), return: tr('结束场景'), transition: tr('过渡'), source: tr('源码语句')};
+  const callouts = {added: tr('新增'), changed: tr('修改'), deleted: tr('删除')};
   const targetActions = ['jump', 'show', 'hide', 'set', 'toggle', 'language'];
   let view = 'source';
   let ticket = 0;
@@ -78,13 +78,13 @@ function attachScriptWorkspace({get, pane, active, api, element, button, operate
       entry.append(element('code', id));
       return entry;
     }));
-    get('scene-title').textContent = scene?.name || '场景';
+    get('scene-title').textContent = scene?.name || tr('场景');
     get('scene-path').textContent = scene ? 'game/' + scene.file + ':' + scene.line : '';
-    get('story-status').textContent = story.diagnostics.join(' ') || (!scene ? '新建一个场景，或从 Scenario 生成工程。' : '');
+    get('story-status').textContent = story.diagnostics.join(' ') || (!scene ? tr('新建一个场景，或从 Scenario 生成工程。') : '');
     get('story-rows').replaceChildren(...story.rows.map((row, index) => {
       const item = element('li', '', 'ide-story-row');
       const text = element('div', '', 'ide-story-text');
-      const name = story.characters[row.speaker] || row.speaker || '旁白';
+      const name = story.characters[row.speaker] || row.speaker || tr('旁白');
       text.append(element('strong', row.kind === 'dialogue' ? name : rowKinds[row.kind]));
       const value = row.target || (row.kind === 'media' ? row.path : row.content);
       if (value !== undefined) text.append(element('p', String(value)));
@@ -95,21 +95,21 @@ function attachScriptWorkspace({get, pane, active, api, element, button, operate
       }
       item.append(element('span', String(row.line), 'ide-line-number'), text);
       const actions = element('div', '', 'ide-tools ide-row-actions');
-      actions.append(button('源码', () => jumpToSource(scene.file, row.line), '打开第 ' + row.line + ' 行源码'),
-        button('前插', () => rowForm(row, 'insert'), '在第 ' + row.line + ' 行前插入'));
+      actions.append(button(tr('源码'), () => jumpToSource(scene.file, row.line), tr('打开第 ') + row.line + tr(' 行源码')),
+        button(tr('前插'), () => rowForm(row, 'insert'), tr('在第 ') + row.line + tr(' 行前插入')));
       if (row.kind !== 'source') {
-        actions.append(button('编辑', () => rowForm(row, 'replace'), '编辑第 ' + row.line + ' 行'),
-          button('删除', () => {
-            editForm('删除第 ' + row.line + ' 行？', [element('p', value || rowKinds[row.kind])],
+        actions.append(button(tr('编辑'), () => rowForm(row, 'replace'), tr('编辑第 ') + row.line + tr(' 行')),
+          button(tr('删除'), () => {
+            editForm(tr('删除第 ') + row.line + tr(' 行？'), [element('p', value || rowKinds[row.kind])],
               () => changeStory({operation: 'delete', file: scene.file, scene: scene.name, line: row.line}));
-          }, '删除第 ' + row.line + ' 行'));
+          }, tr('删除第 ') + row.line + tr(' 行')));
       }
       if (row.kind !== 'source') {
-        for (const [direction, delta, label] of [['move_up', -1, '上移'], ['move_down', 1, '下移']]) {
+        for (const [direction, delta, label] of [['move_up', -1, tr('上移')], ['move_down', 1, tr('下移')]]) {
           const neighbor = story.rows[index + delta];
           if (neighbor && neighbor.kind !== 'source') actions.append(button(label, async () => {
             if (await changeStory({operation: direction, file: scene.file, scene: scene.name, line: row.line})) show('story');
-          }, label + '第 ' + row.line + ' 行'));
+          }, label + tr('第 ') + row.line + tr(' 行')));
         }
       }
       item.append(actions);
@@ -127,7 +127,7 @@ function attachScriptWorkspace({get, pane, active, api, element, button, operate
       outgoing.get(key).push(branch);
     }
     get('flow-status').textContent = story.scenes.length
-      ? '显示源码中的静态跳转、选项和同文件顺序衔接。点击场景进入编辑。' : '工程中还没有场景。';
+      ? tr('显示源码中的静态跳转、选项和同文件顺序衔接。点击场景进入编辑。') : tr('工程中还没有场景。');
     get('flow').replaceChildren(...story.scenes.map((entry) => {
       const row = element('li', '', 'ide-flow-row');
       const source = button(entry.name, () => { scene = entry; show('story'); });
@@ -136,13 +136,13 @@ function attachScriptWorkspace({get, pane, active, api, element, button, operate
       for (const branch of outgoing.get(entry.file + '/' + entry.name) || []) {
         const edge = element('li');
         const target = resolved.get(branch.target);
-        const action = {next: '顺序', call: '调用场景', jump: '跳转'};
+        const action = {next: tr('顺序'), call: tr('调用场景'), jump: tr('跳转')};
         const name = (branch.content || action[branch.kind]) + ' → ' + branch.target;
         if (target) edge.append(button(name, () => { scene = target; show('story'); }));
-        else edge.append(element('span', name + '（未找到）', 'error-text'));
+        else edge.append(element('span', name + tr('（未找到）'), 'error-text'));
         nodes.append(edge);
       }
-      if (!nodes.childElementCount) nodes.append(element('li', '无静态去向', 'hint'));
+      if (!nodes.childElementCount) nodes.append(element('li', tr('无静态去向'), 'hint'));
       row.append(source, nodes);
       return row;
     }));
@@ -175,12 +175,12 @@ function attachScriptWorkspace({get, pane, active, api, element, button, operate
     const locations = Object.keys(active().files).filter((file) => /\.rpy$/i.test(file)).sort();
     if (!locations.length) locations.push('script.rpy');
     const file = choices(locations.map((path) => [path, 'game/' + path]), locations.includes(scene?.file) ? scene.file : locations[0]);
-    const fields = [fieldLabel(character ? '角色标识' : '场景标签', id)];
-    if (character) fields.push(fieldLabel('显示名称', name));
-    fields.push(fieldLabel('保存到', file));
-    editForm(character ? '新建角色' : '新建场景', fields, () => {
+    const fields = [fieldLabel(character ? tr('角色标识') : tr('场景标签'), id)];
+    if (character) fields.push(fieldLabel(tr('显示名称'), name));
+    fields.push(fieldLabel(tr('保存到'), file));
+    editForm(character ? tr('新建角色') : tr('新建场景'), fields, () => {
       if (!character && story.scenes.some((entry) => entry.name === id.value)) {
-        throw new Error('工程已存在此场景。');
+        throw new Error(tr('工程已存在此场景。'));
       }
       return changeStory({operation: character ? 'add_character' : 'add_scene', file: file.value,
         scene: character ? scene?.name || '' : id.value, row: {speaker: id.value, content: name.value}});
@@ -198,31 +198,31 @@ function attachScriptWorkspace({get, pane, active, api, element, button, operate
       details.replaceChildren();
       const type = kind.value;
       if (type === 'dialogue') {
-        const speaker = choices([['', '旁白'], ...Object.entries(story.characters)], row.speaker || '');
+        const speaker = choices([['', tr('旁白')], ...Object.entries(story.characters)], row.speaker || '');
         if (row.speaker && !Object.hasOwn(story.characters, row.speaker)) {
           speaker.add(new Option(row.speaker, row.speaker, true, true));
         }
         const content = Object.assign(element('textarea'), {value: row.content || '', required: true, rows: 4, maxLength: 10000});
-        details.append(fieldLabel('角色', speaker), fieldLabel('台词', content));
+        details.append(fieldLabel(tr('角色'), speaker), fieldLabel(tr('台词'), content));
         readRow = () => ({speaker: speaker.value, content: content.value});
       } else if (type === 'jump' || type === 'call') {
         const target = choices(destinations, row.target);
         target.required = true;
-        details.append(fieldLabel('目标场景', target));
+        details.append(fieldLabel(tr('目标场景'), target));
         readRow = () => ({target: target.value});
       } else if (type === 'screen') {
-        const action = choices([['show', '显示'], ['hide', '隐藏'], ['call', '调用并等待返回']], row.action);
+        const action = choices([['show', tr('显示')], ['hide', tr('隐藏')], ['call', tr('调用并等待返回')]], row.action);
         const target = input(row.target || '', {required: true, pattern: '[A-Za-z_][A-Za-z_0-9]*'});
-        details.append(fieldLabel('界面动作', action), fieldLabel('界面名称', target));
+        details.append(fieldLabel(tr('界面动作'), action), fieldLabel(tr('界面名称'), target));
         readRow = () => ({action: action.value, target: target.value});
       } else if (type === 'pause') {
         const time = input(row.content ?? '1', {type: 'number', min: '0', max: '600', step: '0.001', required: true});
-        details.append(fieldLabel('秒数', time));
+        details.append(fieldLabel(tr('秒数'), time));
         readRow = () => ({content: time.valueAsNumber});
       } else if (type === 'transition') {
-        const effect = choices([['with dissolve', '溶解'], ['with fade', '淡入淡出'], ['with None', '立即切换'],
-          ['pass', '空语句']], row.content);
-        details.append(fieldLabel('过渡效果', effect));
+        const effect = choices([['with dissolve', tr('溶解')], ['with fade', tr('淡入淡出')], ['with None', tr('立即切换')],
+          ['pass', tr('空语句')]], row.content);
+        details.append(fieldLabel(tr('过渡效果'), effect));
         readRow = () => ({content: effect.value});
       } else if (type === 'menu') {
         const options = element('div', '', 'ide-edit-details');
@@ -231,38 +231,38 @@ function attachScriptWorkspace({get, pane, active, api, element, button, operate
           const caption = input(option.content, {required: true});
           const target = choices(destinations, option.target);
           target.required = true;
-          pair.append(fieldLabel('选项文本', caption), fieldLabel('目标场景', target),
-            button('移除', () => { if (options.childElementCount > 1) pair.remove(); }));
+          pair.append(fieldLabel(tr('选项文本'), caption), fieldLabel(tr('目标场景'), target),
+            button(tr('移除'), () => { if (options.childElementCount > 1) pair.remove(); }));
           options.append(pair);
         }
         for (const option of row.options || [{}, {}]) add(option);
-        details.append(options, button('添加选项', () => { if (options.childElementCount < 12) add(); }));
+        details.append(options, button(tr('添加选项'), () => { if (options.childElementCount < 12) add(); }));
         readRow = () => ({options: [...options.children].map((pair) => ({
           content: pair.querySelector('input').value, target: pair.querySelector('select').value,
         }))});
       } else if (type === 'media') {
         const assets = [...get('asset').options].filter((option) => option.dataset.id && !option.dataset.path);
-        const mediaActions = [['background', '背景'], ['portrait', '立绘'], ['music', '音乐'], ['sound', '音效'], ['voice', '配音']];
+        const mediaActions = [['background', tr('背景')], ['portrait', tr('立绘')], ['music', tr('音乐')], ['sound', tr('音效')], ['voice', tr('配音')]];
         const action = choices(mediaActions, row.action);
         const asset = element('select');
         asset.required = true;
         function filterAssets() {
           const images = ['background', 'portrait'].includes(action.value);
           const extension = images ? /\.(png|jpe?g|webp)$/i : /\.(ogg|opus|mp3|wav|flac)$/i;
-          asset.replaceChildren(new Option('选择已通过素材', ''), ...assets.filter((item) => extension.test(item.textContent))
+          asset.replaceChildren(new Option(tr('选择已通过素材'), ''), ...assets.filter((item) => extension.test(item.textContent))
             .map((item) => new Option(item.textContent, item.dataset.id)));
           const existing = active()?.managed_assets[row.path];
           if (existing && [...asset.options].some((item) => item.value === existing)) asset.value = existing;
         }
         action.onchange = filterAssets;
         filterAssets();
-        details.append(fieldLabel('演出动作', action), fieldLabel('素材', asset));
+        details.append(fieldLabel(tr('演出动作'), action), fieldLabel(tr('素材'), asset));
         readRow = () => ({action: action.value, asset_id: asset.value});
       } else readRow = () => ({});
     }
     kind.onchange = configure;
     configure();
-    editForm(operation === 'replace' ? '编辑剧情行' : '添加剧情行', [fieldLabel('语句', kind), details], () => {
+    editForm(operation === 'replace' ? tr('编辑剧情行') : tr('添加剧情行'), [fieldLabel(tr('语句'), kind), details], () => {
       const last = story.rows.at(-1);
       const line = original?.line || (last?.kind === 'return' ? last.line : undefined);
       return changeStory({operation, line, file: scene.file, scene: scene.name, row: {kind: kind.value, ...readRow()}});
@@ -283,13 +283,13 @@ function attachScriptWorkspace({get, pane, active, api, element, button, operate
     }));
     get('variable-list').replaceChildren(...Object.entries(variables).map(([name, value]) =>
       button(name + ' = ' + JSON.stringify(value), () => variableForm(name))));
-    get('screen-title').textContent = screen || '界面';
-    get('screen-status').textContent = screen ? width + ' × ' + height + ' · 控件从后到前绘制' : '新建界面或从工程模板开始。';
+    get('screen-title').textContent = screen || tr('界面');
+    get('screen-status').textContent = screen ? width + ' × ' + height + tr(' · 控件从后到前绘制') : tr('新建界面或从工程模板开始。');
     const controls = selected || [];
     const labels = controls.map((control) => {
-      if (control.type === 'panel') return '色块 ' + control.value;
+      if (control.type === 'panel') return tr('色块 ') + control.value;
       if (control.type === 'variable' && Object.hasOwn(variables, control.value)) return String(variables[control.value]);
-      return control.value || '空白控件';
+      return control.value || tr('空白控件');
     });
     get('widget-layers').replaceChildren(...controls.map((_, index) => {
       const layer = button(labels[index], () => { widget = index; drawScreens(); });
@@ -302,7 +302,7 @@ function attachScriptWorkspace({get, pane, active, api, element, button, operate
       let drag;
       const item = button(name, () => {
         if (!moved) { widget = index; drawScreens(); }
-      }, '选择控件 ' + name);
+      }, tr('选择控件 ') + name);
       Object.assign(item.style, {left: control.x + '%', top: control.y + '%', width: control.w + '%', height: control.h + '%'});
       item.dataset.widget = control.type;
       item.setAttribute('aria-pressed', String(index === widget));
@@ -375,7 +375,7 @@ function attachScriptWorkspace({get, pane, active, api, element, button, operate
     get('widget-target').required = !get('widget-target-row').hidden;
     get('widget-argument-row').hidden = !isButton || action !== 'set';
     const kind = get('widget-type').value;
-    const placeholders = {panel: '#174a42', image: 'images/title.png', variable: '游戏变量标识', component: '要复用的界面名称'};
+    const placeholders = {panel: '#174a42', image: 'images/title.png', variable: tr('游戏变量标识'), component: tr('要复用的界面名称')};
     get('widget-value').placeholder = placeholders[kind] || '';
   }
 
@@ -402,12 +402,12 @@ function attachScriptWorkspace({get, pane, active, api, element, button, operate
   function variableForm(existing = '') {
     const name = input(existing, {required: true, readOnly: Boolean(existing), maxLength: 64, pattern: '[A-Za-z_][A-Za-z_0-9]*'});
     const value = input(existing ? JSON.stringify(variables[existing]) : 'false', {required: true, maxLength: 250});
-    editForm(existing ? '编辑初始值' : '新建游戏变量',
-      [fieldLabel('变量标识', name), fieldLabel('初始值（JSON 布尔值、数字或带引号的文本）', value)], () => {
-        if (!existing && Object.hasOwn(variables, name.value)) throw new Error('已有同名变量。');
+    editForm(existing ? tr('编辑初始值') : tr('新建游戏变量'),
+      [fieldLabel(tr('变量标识'), name), fieldLabel(tr('初始值（JSON 布尔值、数字或带引号的文本）'), value)], () => {
+        if (!existing && Object.hasOwn(variables, name.value)) throw new Error(tr('已有同名变量。'));
         let initial;
         try { initial = JSON.parse(value.value); }
-        catch { throw new Error('请输入布尔值、数字或带双引号的文本。'); }
+        catch { throw new Error(tr('请输入布尔值、数字或带双引号的文本。')); }
         return operate(async (_, buffer) => {
           const result = await api('/api/script/editor/variables', {text: buffer.files[variableFile] || '',
             variables: {...variables, [name.value]: initial}});
@@ -420,9 +420,9 @@ function attachScriptWorkspace({get, pane, active, api, element, button, operate
     const data = await api('/api/script/editor/variants', {text: buffer.files[variantFile] || ''});
     if (stamp !== ticket || buffer !== active()) return;
     variants = data.variants;
-    get('variant-status').textContent = '变体可在指定场景结束游戏，并排除选定文件。保存并通过后即可构建。';
+    get('variant-status').textContent = tr('变体可在指定场景结束游戏，并排除选定文件。保存并通过后即可构建。');
     get('variant-list').replaceChildren(...Object.entries(variants).map(([id, config]) =>
-      button(id + (config.stop_at ? ' · 截止于 ' + config.stop_at : ''), () => variantForm(id))));
+      button(id + (config.stop_at ? tr(' · 截止于 ') + config.stop_at : ''), () => variantForm(id))));
   }
 
   async function variantForm(existing = '') {
@@ -434,12 +434,12 @@ function attachScriptWorkspace({get, pane, active, api, element, button, operate
     const variant = variants[existing];
     const id = input(existing, {required: true, readOnly: Boolean(existing), maxLength: 32, pattern: '[a-z][a-z0-9_]{0,31}'});
     const labels = [...new Set(data.scenes.map((entry) => entry.name))];
-    const stop = choices([['', '无截止场景'], ...labels.map((name) => [name, name])], variant?.stop_at);
+    const stop = choices([['', tr('无截止场景')], ...labels.map((name) => [name, name])], variant?.stop_at);
     const exclude = Object.assign(element('textarea'), {rows: 4, value: (variant?.exclude || []).join('\n'),
-      placeholder: '每行一个相对 game/ 的路径，例如 chapters/bonus.rpy'});
-    const fields = [fieldLabel('变体标识', id), fieldLabel('截止场景', stop), fieldLabel('排除路径', exclude)];
-    editForm(existing ? '编辑发行变体' : '新建发行变体', fields, async () => {
-      if (!existing && Object.hasOwn(variants, id.value)) throw new Error('已存在同名变体。');
+      placeholder: tr('每行一个相对 game/ 的路径，例如 chapters/bonus.rpy')});
+    const fields = [fieldLabel(tr('变体标识'), id), fieldLabel(tr('截止场景'), stop), fieldLabel(tr('排除路径'), exclude)];
+    editForm(existing ? tr('编辑发行变体') : tr('新建发行变体'), fields, async () => {
+      if (!existing && Object.hasOwn(variants, id.value)) throw new Error(tr('已存在同名变体。'));
       const next = {...variants, [id.value]: {stop_at: stop.value, exclude: exclude.value.split('\n').map((path) => path.trim()).filter(Boolean)}};
       return operate(async (_, current) => {
         const response = await api('/api/script/editor/variants', {variants: next});
@@ -456,7 +456,7 @@ function attachScriptWorkspace({get, pane, active, api, element, button, operate
     }));
     get('localized-assets').replaceChildren(...Object.keys(buffer.project_assets).filter((file) => /^tl\//i.test(file)).sort().map((file) => {
       const row = element('li', '', 'ide-tools');
-      row.append(element('code', file), button('移除', () => editForm('移除语言替换？', [element('p', file)], () =>
+      row.append(element('code', file), button(tr('移除'), () => editForm(tr('移除语言替换？'), [element('p', file)], () =>
         operate(async (_, draft) => {
           const assets = {...draft.project_assets};
           delete assets[file];
@@ -476,12 +476,12 @@ function attachScriptWorkspace({get, pane, active, api, element, button, operate
     function selectMedia() {
       const extension = base.value.split('.').at(-1).toLowerCase();
       const candidates = [...get('asset').options].filter((item) => item.dataset.id && item.textContent.split('.').at(-1).toLowerCase() === extension);
-      replacement.replaceChildren(new Option('选择同格式素材', ''), ...candidates.map((item) => new Option(item.textContent, item.dataset.id)));
+      replacement.replaceChildren(new Option(tr('选择同格式素材'), ''), ...candidates.map((item) => new Option(item.textContent, item.dataset.id)));
     }
     selectMedia();
     base.onchange = selectMedia;
-    editForm('添加语言素材', [fieldLabel('默认素材路径', base), fieldLabel('语言标识', language),
-      fieldLabel('替换素材', replacement)], () => operate(async (project, draft) => {
+    editForm(tr('添加语言素材'), [fieldLabel(tr('默认素材路径'), base), fieldLabel(tr('语言标识'), language),
+      fieldLabel(tr('替换素材'), replacement)], () => operate(async (project, draft) => {
       const result = await api('/api/script/editor/localized-asset',
         {project_id: project, language: language.value, path: base.value, asset_id: replacement.value});
       applyDraft(draft, {project_assets: {...draft.project_assets, [result.path]: result.asset_id}});
@@ -490,7 +490,7 @@ function attachScriptWorkspace({get, pane, active, api, element, button, operate
 
   function drawHistory() {
     get('history-list').replaceChildren(...history.map((item) => {
-      const control = button(new Date(item.updated).toLocaleString() + ' · ' + item.id.slice(0, 8), () => {
+      const control = button(new Date(item.updated).toLocaleString(prismaLocale) + ' · ' + item.id.slice(0, 8), () => {
         revision = item.id;
         drawHistory();
         showDiff();
@@ -519,25 +519,25 @@ function attachScriptWorkspace({get, pane, active, api, element, button, operate
     const buffer = active();
     const project = openProject?.id;
     host.replaceChildren();
-    status.textContent = selected ? '正在比较版本…' : '保存工程后，这里会显示完整的版本记录。';
+    status.textContent = selected ? tr('正在比较版本…') : tr('保存工程后，这里会显示完整的版本记录。');
     if (!selected || !project) return;
     const criteria = {project_id: project, revision: selected};
     try {
       const result = await api('/api/script/editor/diff', criteria);
       if (buffer !== active() || selected !== revision) return;
-      status.textContent = (result.base ? result.base.slice(0, 8) + ' → ' : '初始版本 · ') + selected.slice(0, 8)
-        + ' · ' + result.files.length + ' 个源文件，' + result.assets.length + ' 项素材变更';
+      status.textContent = (result.base ? result.base.slice(0, 8) + ' → ' : tr('初始版本 · ')) + selected.slice(0, 8)
+        + ' · ' + result.files.length + tr(' 个源文件，') + result.assets.length + tr(' 项素材变更');
       for (const file of result.files) {
         const section = element('details');
         const code = element('pre');
         section.append(element('summary', callouts[file.kind] + ' · ' + file.file), code);
         section.addEventListener('toggle', async () => {
           if (!section.open || code.textContent) return;
-          code.textContent = '正在读取差异…';
+          code.textContent = tr('正在读取差异…');
           try {
             const detail = await api('/api/script/editor/diff', {...criteria, file: file.file});
-            if (detail.too_large) code.textContent = '文件较大。请打开历史草稿查看完整源码。';
-            else if (!detail.patch) code.textContent = '仅有文件结尾变化。';
+            if (detail.too_large) code.textContent = tr('文件较大。请打开历史草稿查看完整源码。');
+            else if (!detail.patch) code.textContent = tr('仅有文件结尾变化。');
             else code.replaceChildren(...detail.patch.split('\n').map((line) =>
               element('span', line + '\n', line.startsWith('+') ? 'ide-diff-added' : line.startsWith('-') ? 'ide-diff-deleted' : '')));
           } catch (error) { code.textContent = error.message; }
@@ -545,7 +545,7 @@ function attachScriptWorkspace({get, pane, active, api, element, button, operate
         host.append(section);
       }
       for (const entry of result.assets) {
-        host.append(element('p', entry.file + ' · ' + (entry.before || '无') + ' → ' + (entry.after || '无')));
+        host.append(element('p', entry.file + ' · ' + (entry.before || tr('无')) + ' → ' + (entry.after || tr('无'))));
       }
     } catch (error) {
       if (buffer === active() && selected === revision) status.textContent = error.message;
@@ -564,30 +564,30 @@ function attachScriptWorkspace({get, pane, active, api, element, button, operate
       head = result.id;
       if (!conflicts.length && current.id !== head) {
         applyDraft(current, result);
-        notice('已合并最新版本。可检查后保存全部。');
-      } else if (!conflicts.length) notice('当前草稿已基于最新版本。');
+        notice(tr('已合并最新版本。可检查后保存全部。'));
+      } else if (!conflicts.length) notice(tr('当前草稿已基于最新版本。'));
     }) || !conflicts.length) return;
     const decisions = new Map();
     const fields = conflicts.map((conflict) => {
       const section = element('section', '', 'ide-merge-conflict');
-      const decision = choices([['', '选择要保留的内容'], ['draft', '当前草稿'], ['latest', '最新保存版']]);
+      const decision = choices([['', tr('选择要保留的内容')], ['draft', tr('当前草稿')], ['latest', tr('最新保存版')]]);
       decision.required = true;
       decisions.set(conflict.key, decision);
       const comparison = element('details');
-      comparison.append(element('summary', '预览两份内容'));
-      for (const [name, value] of [['当前草稿', conflict.draft], ['最新保存版', conflict.latest]]) {
-        comparison.append(element('strong', name), element('pre', value === null ? '已删除'
+      comparison.append(element('summary', tr('预览两份内容')));
+      for (const [name, value] of [[tr('当前草稿'), conflict.draft], [tr('最新保存版'), conflict.latest]]) {
+        comparison.append(element('strong', name), element('pre', value === null ? tr('已删除')
           : value.length > 8000 ? value.slice(0, 8000) + '\n…' : value));
       }
       section.append(fieldLabel(conflict.file, decision), comparison);
       return section;
     });
-    editForm('选择冲突文件的版本', fields, () => operate(async (project, current) => {
+    editForm(tr('选择冲突文件的版本'), fields, () => operate(async (project, current) => {
       const resolutions = Object.fromEntries([...decisions].map(([key, select]) => [key, select.value]));
       const result = await api('/api/script/editor/merge', {project_id: project, ...request, expected_head: head, resolutions});
-      if (result.conflicts.length) throw new Error('仍有冲突，请重新合并。');
+      if (result.conflicts.length) throw new Error(tr('仍有冲突，请重新合并。'));
       applyDraft(current, result);
-      notice('冲突已合并到草稿。可检查后保存全部。');
+      notice(tr('冲突已合并到草稿。可检查后保存全部。'));
     }, get('edit-error')));
   }
 
@@ -646,8 +646,8 @@ function attachScriptWorkspace({get, pane, active, api, element, button, operate
   get('screen-source').onclick = () => jumpToSource(screenFile, 1);
   get('screen-add').onclick = () => {
     const name = input('', {required: true, maxLength: 64, pattern: '[A-Za-z_][A-Za-z_0-9]*'});
-    editForm('新建界面', [fieldLabel('界面名称', name)], async () => {
-      if (Object.hasOwn(screens, name.value)) throw new Error('已有同名界面。');
+    editForm(tr('新建界面'), [fieldLabel(tr('界面名称'), name)], async () => {
+      if (Object.hasOwn(screens, name.value)) throw new Error(tr('已有同名界面。'));
       const result = await writeScreens({...screens, [name.value]: []});
       if (result) { screen = name.value; widget = -1; }
       return result;
@@ -683,11 +683,11 @@ function attachScriptWorkspace({get, pane, active, api, element, button, operate
   get('variant-add').onclick = () => variantForm().catch((error) => notice(error.message, true));
   get('history-more').onclick = () => readHistory(ticket, active(), true).catch((error) => notice(error.message, true));
   get('history-restore').onclick = async () => {
-    if (active()?.dirty && !confirm('载入历史版本会替换当前未保存的草稿。继续？')) return;
+    if (active()?.dirty && !confirm(tr('载入历史版本会替换当前未保存的草稿。继续？'))) return;
     if (await operate(async (project, buffer) => {
       const {files, project_assets, managed_assets} = await api('/api/script/editor/open', {project_id: project, revision});
       applyDraft(buffer, {files, project_assets, managed_assets});
-      notice('已作为草稿载入。保存后会创建新的工程版本。');
+      notice(tr('已作为草稿载入。保存后会创建新的工程版本。'));
     })) show('source');
   };
 

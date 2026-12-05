@@ -2,7 +2,7 @@
   const get = (name) => field(`ide-${name}`);
   const pane = field('script-ide');
   if (typeof PrismaEditorEngine === 'undefined' || typeof attachScriptWorkspace === 'undefined') {
-    get('message').textContent = '当前 Prisma 服务未加载源码编辑器。使用更新后的服务打开此项目。';
+    get('message').textContent = tr('当前 Prisma 服务未加载源码编辑器。使用更新后的服务打开此项目。');
     get('message').classList.add('error-text');
     get('message').hidden = false;
     pane.querySelectorAll('button, input, select').forEach((control) => { control.disabled = true; });
@@ -13,7 +13,7 @@
   const active = () => buffers.get(openProject?.id);
   const sourceType = /\.(rpy|rpym|py|json|txt|md|csv|toml|xml)$/i;
   const mediaType = /\.(png|jpe?g|webp|ogg|opus|mp3|wav|flac|ttf|otf|ttc)$/i;
-  const actions = {path: '文件路径', background: '背景', portrait: '立绘', music: '音乐', sound: '音效', voice: '配音'};
+  const actions = {path: tr('文件路径'), background: tr('背景'), portrait: tr('立绘'), music: tr('音乐'), sound: tr('音效'), voice: tr('配音')};
   const preview = attachStoryPreview((text, scene) => api('/api/script/story', {text, scene}));
   let mounted;
   let mountedName = '';
@@ -27,6 +27,15 @@
   let publishedId = '';
 
   const editor = PrismaEditorEngine.openEditor(get('code'), {
+    ariaLabel: tr('工程源码'),
+    phrases: prismaLocale === 'zh-CN' ? {
+      Find: '查找', Replace: '替换', next: '下一个', previous: '上一个', all: '全选',
+      'match case': '区分大小写', regexp: '正则表达式', 'by word': '全字匹配',
+      replace: '替换', 'replace all': '全部替换', close: '关闭',
+      'current match': '当前匹配项', 'on line': '位于行', 'replaced match on line $': '已替换第 $ 行的匹配项',
+      'replaced $ matches': '已替换 $ 处匹配', 'Go to line': '跳转到行', go: '跳转',
+      Completions: '补全建议', 'Control character': '控制字符',
+    } : {},
     onChange(text) {
       if (!mounted || !mountedName) return;
       mounted.files[mountedName] = text;
@@ -36,7 +45,7 @@
         drawOutline();
       }
     },
-    onPosition(line, column) { get('position').textContent = `行 ${line}，列 ${column}`; },
+    onPosition(line, column) { get('position').textContent = tr`行 ${line}，列 ${column}`; },
     onSave: () => { if (!get('save').disabled) save(); },
     onProjectSearch() { get('search-tools').open = true; get('search').focus(); },
     labels: () => Object.values(active()?.files || {}).flatMap((text) => symbols(text)
@@ -82,7 +91,7 @@
 
   function drawOutline() {
     const buffer = active();
-    get('label').replaceChildren(new Option('跳转到符号', ''),
+    get('label').replaceChildren(new Option(tr('跳转到符号'), ''),
       ...symbols(buffer?.files[buffer.name] || '').map((item) => new Option(`${item.kind} ${item.name}`, item.line)));
   }
 
@@ -118,12 +127,12 @@
     get('save').disabled = busy || !buffer.dirty || !anyFile;
     for (const mode of ['lint', 'run']) get(`sdk-${mode}`).disabled = busy || !sdkAvailable || Boolean(buffer?.sdkJob);
     get('sdk-stop').hidden = !buffer?.sdkJob;
-    get('version').textContent = buffer?.dirty ? '有未保存的修改' : buffer?.id ? `工程版本 ${buffer.id.slice(0, 10)}` : '';
+    get('version').textContent = buffer?.dirty ? tr('有未保存的修改') : buffer?.id ? tr`工程版本 ${buffer.id.slice(0, 10)}` : '';
     const revision = buffer && !buffer.dirty && buffer.id;
     const report = `${openProject?.id}/${revision}/${busy}`;
     if (report !== lastReported) {
       lastReported = report;
-      reportNodeOutput('script', revision ? {reference: {kind: 'script', id: revision}, label: '已保存的 Ren’Py 工程'} : null);
+      reportNodeOutput('script', revision ? {reference: {kind: 'script', id: revision}, label: tr('已保存的 Ren’Py 工程')} : null);
     }
     workspace?.sync();
   }
@@ -168,7 +177,7 @@
             get('asset').value = `file:${file.path}`;
             drawAsset();
           }
-        }, `打开 ${file.path}`);
+        }, tr`打开 ${file.path}`);
         control.title = file.path;
         if (file.path === buffer.name) control.setAttribute('aria-current', 'true');
         parent.append(control);
@@ -198,22 +207,22 @@
       const state = editor.state();
       const head = state.selection.main.head;
       const line = state.doc.lineAt(head);
-      get('position').textContent = file ? `行 ${line.number}，列 ${head - line.from + 1}` : '';
+      get('position').textContent = file ? tr`行 ${line.number}，列 ${head - line.from + 1}` : '';
     }
     get('code').hidden = !file;
     get('file-tools').hidden = !file;
     get('empty').hidden = Boolean(file);
     const existing = Boolean(buffer && Object.keys(buffer.files).length);
-    get('empty-title').textContent = existing ? '打开工程文件' : '开始制作';
-    get('empty-detail').textContent = existing ? '从左侧工程树选择文件。' : '从项目剧本生成起稿，或导入已有的 Ren’Py 工程。';
+    get('empty-title').textContent = existing ? tr('打开工程文件') : tr('开始制作');
+    get('empty-detail').textContent = existing ? tr('从左侧工程树选择文件。') : tr('从项目剧本生成起稿，或导入已有的 Ren’Py 工程。');
     get('empty-actions').hidden = existing;
-    get('current-file').textContent = file ? `game/${file}` : '未打开文件';
+    get('current-file').textContent = file ? `game/${file}` : tr('未打开文件');
     const tabs = (buffer?.tabs || []).map((name) => {
       const item = element('div', '', 'ide-tab');
-      const tab = button(name.split('/').pop(), () => openFile(name), `切换到 ${name}`);
+      const tab = button(name.split('/').pop(), () => openFile(name), tr`切换到 ${name}`);
       tab.title = name;
       tab.setAttribute('aria-pressed', String(file === name));
-      const close = button('', () => closeTab(buffer, name), `关闭标签页 ${name}`);
+      const close = button('', () => closeTab(buffer, name), tr`关闭标签页 ${name}`);
       close.className = 'ide-tab-close';
       close.append(uiIcon('close'));
       item.append(tab, close);
@@ -288,7 +297,7 @@
         managed_assets: {...buffer.managed_assets, ...handoff.assets}}, true, 'script.rpy');
       show(buffer);
       if (handoff.line) editor.reveal(handoff.line);
-      notice('已把演出预览载入当前项目的工程草稿。');
+      notice(tr('已把演出预览载入当前项目的工程草稿。'));
       return;
     }
     const target = scripts.includes('script.rpy') ? 'script.rpy' : scripts[0];
@@ -299,7 +308,7 @@
       if (index >= 0) line = index + 1;
     }
     openFile(target, line);
-    if (source !== handoff.text) notice('已打开当前工程。可用「从 Scenario 生成」更新 script.rpy。');
+    if (source !== handoff.text) notice(tr('已打开当前工程。可用「从 Scenario 生成」更新 script.rpy。'));
   }
 
   function save() {
@@ -308,12 +317,14 @@
       try {
         response = await api('/api/script/editor/save', {...payload(project, buffer), base: buffer.id});
       } catch (error) {
-        if (error.message.includes('脚本已有较新版本')) throw new Error('脚本已有较新版本。可从「工程 → 合并最新版本」继续。');
+        if ((error.originalMessage || error.message).includes('脚本已有较新版本')) {
+          throw new Error(tr('脚本已有较新版本。可从「工程 → 合并最新版本」继续。'));
+        }
         throw error;
       }
       adopt(buffer, response, false);
       if (project === openProject?.id) {
-        notice(`已保存 ${Object.keys(buffer.files).length} 个 Ren’Py 工程文件。`);
+        notice(tr`已保存 ${Object.keys(buffer.files).length} 个 Ren’Py 工程文件。`);
         workspace.show();
       }
     });
@@ -322,7 +333,7 @@
   function drawAssets() {
     const select = get('asset');
     const before = select.value;
-    const options = [new Option('选择素材', '')];
+    const options = [new Option(tr('选择素材'), '')];
     for (const entry of approved) {
       const option = new Option(entry.label, `asset:${entry.id}`);
       option.dataset.id = entry.id;
@@ -337,7 +348,7 @@
     select.replaceChildren(...options);
     select.value = options.some((option) => option.value === before) ? before : '';
     drawAsset();
-    get('assets-status').textContent = options.length > 1 ? '' : '暂无素材。可导入工程文件或通过项目素材节点。';
+    get('assets-status').textContent = options.length > 1 ? '' : tr('暂无素材。可导入工程文件或通过项目素材节点。');
   }
 
   function drawAsset() {
@@ -382,19 +393,19 @@
   function validateName(name, paths, old) {
     if (name.length > 240 || name.split('/').some((part) => !part || part === '.' || part === '..' || part.trim() !== part
       || part.endsWith('.') || /[\\:<>"|?*\u0000-\u001f]/.test(part) || /^(con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)/i.test(part))) {
-      throw new Error('请输入 game/ 下的可移植相对路径。');
+      throw new Error(tr('请输入 game/ 下的可移植相对路径。'));
     }
     const key = name.toLowerCase();
     if (paths.some((path) => {
       if (path === old) return false;
       const existing = path.toLowerCase();
       return existing === key || existing.startsWith(`${key}/`) || key.startsWith(`${existing}/`);
-    })) throw new Error('工程中已有同名文件或目录。');
+    })) throw new Error(tr('工程中已有同名文件或目录。'));
   }
 
   function fileDialog(rename) {
     isRename = rename;
-    get('file-title').textContent = rename ? '移动 / 重命名文件' : '新建文件';
+    get('file-title').textContent = rename ? tr('移动 / 重命名文件') : tr('新建文件');
     get('file-path').value = rename ? active().name : '';
     get('file-error').hidden = true;
     get('file-dialog').showModal();
@@ -412,18 +423,18 @@
       const name = directory ? parts.slice(hasGame ? 2 : 1).join('/') : file.name;
       return sourceType.test(name) || mediaType.test(name) ? [{name, file}] : [];
     });
-    if (!files.length) return notice('目录中没有支持的 Ren’Py 源码、文本或媒体文件。', true);
+    if (!files.length) return notice(tr('目录中没有支持的 Ren’Py 源码、文本或媒体文件。'), true);
     const buffer = active();
     if (!buffer) return;
     const paths = [...Object.keys(buffer.files), ...Object.keys(buffer.project_assets)];
     const overlap = files.filter(({name}) => paths.includes(name));
-    if (overlap.length && !confirm(`覆盖当前草稿中的 ${overlap.length} 个同名文件？已保存的版本会保留。`)) return;
+    if (overlap.length && !confirm(tr`覆盖当前草稿中的 ${overlap.length} 个同名文件？已保存的版本会保留。`)) return;
     operate(async (project, draft) => {
       const incoming = new Set();
       for (const {name, file} of files) {
         validateName(name, [...paths.filter((path) => path !== name), ...incoming]);
         incoming.add(name);
-        if (sourceType.test(name) && file.size > 4_000_000) throw new Error(`文本文件过大「${name}」。`);
+        if (sourceType.test(name) && file.size > 4_000_000) throw new Error(tr`文本文件过大「${name}」。`);
       }
       const sources = {...draft.files};
       const assets = {...draft.project_assets};
@@ -431,7 +442,7 @@
       for (const {name, file} of files) {
         if (sourceType.test(name)) {
           const text = (await file.text()).replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n');
-          if (text.length > 1_000_000 || text.includes('\0')) throw new Error(`文件不是受支持的文本「${name}」。`);
+          if (text.length > 1_000_000 || text.includes('\0')) throw new Error(tr`文件不是受支持的文本「${name}」。`);
           sources[name] = text;
           first ||= name;
         } else {
@@ -442,7 +453,7 @@
       adopt(draft, {files: sources, project_assets: assets}, true, first);
       if (project === openProject?.id) {
         drawAssets();
-        notice(`已导入 ${files.length} 个文件${items.length > files.length ? `，跳过 ${items.length - files.length} 个目录外或不支持的文件` : ''}。`);
+        notice(tr`已导入 ${files.length} 个文件${items.length > files.length ? tr`，跳过 ${items.length - files.length} 个目录外或不支持的文件` : ''}。`);
       }
     });
   }
@@ -457,7 +468,7 @@
     const old = isRename ? buffer.name : '';
     const name = get('file-path').value.trim();
     try {
-      if (!sourceType.test(name)) throw new Error('请使用 .rpy、.py、.json 等源码或文本扩展名。');
+      if (!sourceType.test(name)) throw new Error(tr('请使用 .rpy、.py、.json 等源码或文本扩展名。'));
       validateName(name, [...Object.keys(buffer.files), ...Object.keys(buffer.project_assets)], old);
       if (old !== name) {
         const files = {...buffer.files, [name]: old ? buffer.files[old] : ''};
@@ -475,7 +486,7 @@
   get('delete').onclick = () => {
     const buffer = active();
     const name = buffer.name;
-    if (!confirm(`从草稿中删除「${name}」？`)) return;
+    if (!confirm(tr`从草稿中删除「${name}」？`)) return;
     delete buffer.files[name];
     buffer.states.delete(name);
     adopt(buffer, {}, true);
@@ -495,7 +506,7 @@
         if (match && matches.length < 201) matches.push({name, line: index + 1, column: match.index + 1, text: line.trim()});
       });
     }
-    get('search-status').textContent = matches.length > 200 ? '显示前 200 行匹配' : `${matches.length} 行匹配`;
+    get('search-status').textContent = matches.length > 200 ? tr('显示前 200 行匹配') : tr`${matches.length} 行匹配`;
     get('results').replaceChildren(...matches.slice(0, 200).map((match) => {
       const item = element('li');
       const title = `${match.name}:${match.line}`;
@@ -508,12 +519,12 @@
   get('import-folder').onchange = (event) => importFiles(event, true);
   get('save').onclick = save;
   get('reload').onclick = () => {
-    if (!active()?.dirty || confirm('放弃当前未保存的修改并读取最新版本？')) loadLatest();
+    if (!active()?.dirty || confirm(tr('放弃当前未保存的修改并读取最新版本？'))) loadLatest();
     if (openProject) refreshAssets(openProject.id);
   };
   get('merge').onclick = () => workspace.merge();
   get('previous').onclick = () => {
-    if (active()?.dirty && !confirm('舍弃未保存的修改并载入上一版？')) return;
+    if (active()?.dirty && !confirm(tr('舍弃未保存的修改并载入上一版？'))) return;
     operate(async (project, buffer) => {
       const {files, managed_assets, project_assets} = await api('/api/script/editor/open', {project_id: project, revision: buffer.previous});
       adopt(buffer, {files, managed_assets, project_assets}, true);
@@ -521,10 +532,10 @@
     });
   };
   get('generate').onclick = () => {
-    if (Object.hasOwn(active().files, 'script.rpy') && !confirm('重新生成会替换草稿中的 script.rpy。继续？')) return;
+    if (Object.hasOwn(active().files, 'script.rpy') && !confirm(tr('重新生成会替换草稿中的 script.rpy。继续？'))) return;
     operate(async (_, buffer) => {
       const source = scriptInputs();
-      if (!source.scenario) throw new Error('请先生成或导入 Scenario。');
+      if (!source.scenario) throw new Error(tr('请先生成或导入 Scenario。'));
       const result = await api('/api/script/preview', source);
       adopt(buffer, {files: {...buffer.files, 'script.rpy': result.script},
         managed_assets: {...buffer.managed_assets, ...result.managed_assets}}, true, 'script.rpy');
@@ -533,13 +544,13 @@
   };
   get('starter').onclick = () => operate(async (_, buffer) => {
     if (Object.keys(buffer.files).length || Object.keys(buffer.project_assets).length) {
-      throw new Error('已有工程内容，请从文件树继续编辑。');
+      throw new Error(tr('已有工程内容，请从文件树继续编辑。'));
     }
     const result = await api('/api/script/editor/starter', {});
     adopt(buffer, result, true, 'script.rpy');
     if (buffer === active()) {
       workspace.show('source');
-      notice('已创建入口、初始剧情和主菜单。保存后可进入发布。');
+      notice(tr('已创建入口、初始剧情和主菜单。保存后可进入发布。'));
     }
   });
   get('asset').onchange = drawAsset;
@@ -560,7 +571,7 @@
   get('check').onclick = () => operate(async (project, buffer) => {
     const result = await api('/api/script/editor/check', payload(project, buffer));
     if (project !== openProject?.id) return;
-    get('check-status').textContent = `${result.files} 个文件 · ${result.assets} 项素材 · ${result.issues.length} 项提示`;
+    get('check-status').textContent = tr`${result.files} 个文件 · ${result.assets} 项素材 · ${result.issues.length} 项提示`;
     get('issues').replaceChildren(...result.issues.map((issue) => {
       const row = element('li');
       row.append(issue.file ? button(issue.message, () => {
@@ -579,7 +590,7 @@
   async function published(project, required = true) {
     const {inputs} = await api('/api/pipeline/inputs', {project_id: project, node: 'export'});
     const revision = inputs.flatMap((entry) => entry.references).find((ref) => ref.kind === 'script');
-    if (!revision && required) throw new Error('请先保存并通过要使用的工程版本。');
+    if (!revision && required) throw new Error(tr('请先保存并通过要使用的工程版本。'));
     return revision;
   }
 
@@ -588,12 +599,12 @@
       const current = await published(project, false);
       if (project !== openProject?.id) return;
       publishedId = current?.id || '';
-      get('release-status').textContent = current ? `已通过工程 ${publishedId.slice(0, 10)}` : '保存工程后通过当前版本，即可交给导出节点。';
+      get('release-status').textContent = current ? tr`已通过工程 ${publishedId.slice(0, 10)}` : tr('保存工程后通过当前版本，即可交给导出节点。');
       const variants = get('build-variant');
       const previous = variants.value;
       const data = current ? await api('/api/script/editor/variants', {project_id: project, revision: current.id}) : {variants: {}};
       if (project !== openProject?.id || publishedId !== (current?.id || '')) return;
-      variants.replaceChildren(new Option('完整版本', 'main'), ...Object.keys(data.variants).map((id) => new Option(id, id)));
+      variants.replaceChildren(new Option(tr('完整版本'), 'main'), ...Object.keys(data.variants).map((id) => new Option(id, id)));
       if (Object.hasOwn(data.variants, previous)) variants.value = previous;
       sync();
     } catch (error) {
@@ -612,7 +623,7 @@
     if (buffer === active()) {
       await refreshRelease(project);
       document.dispatchEvent(new Event('prisma-pipeline-refresh'));
-      notice('已通过工程版本并传给导出节点。');
+      notice(tr('已通过工程版本并传给导出节点。'));
     }
   });
 
@@ -628,9 +639,9 @@
       if (packages.includes(before)) target.value = before;
       get('update-option').hidden = !updates;
       get('build-updates').disabled = target.value === 'web';
-      if (!active()?.sdkJob) get('sdk-status').textContent = available ? '使用已通过的工程版本。' : '设置 PRISMA_RENPY_SDK 后可使用本机引擎。';
+      if (!active()?.sdkJob) get('sdk-status').textContent = available ? tr('使用已通过的工程版本。') : tr('设置 PRISMA_RENPY_SDK 后可使用本机引擎。');
       if (!active()?.translationJob && active()?.sdkMode !== 'translate') {
-        get('translation-status').textContent = available ? '保存工程后，从当前源码生成翻译模板。' : '配置本机 Ren’Py SDK 后可生成翻译模板。';
+        get('translation-status').textContent = available ? tr('保存工程后，从当前源码生成翻译模板。') : tr('配置本机 Ren’Py SDK 后可生成翻译模板。');
       }
       sync();
     } catch (error) {
@@ -657,7 +668,7 @@
         buffer.sdkJob = null;
         if (job.state === 'done' && job.kind === 'renpy_translate') {
           buffer.translationJob = ident;
-          get('translation-status').textContent = '已生成翻译模板，可以载入草稿。';
+          get('translation-status').textContent = tr('已生成翻译模板，可以载入草稿。');
         }
         if (job.state === 'done' && job.kind === 'renpy_build') {
           refreshDistributions(project);
@@ -677,7 +688,7 @@
       const link = element('a', entry.name);
       link.href = entry.url;
       link.download = '';
-      const edition = entry.variant && entry.variant !== 'main' ? entry.variant : '完整版本';
+      const edition = entry.variant && entry.variant !== 'main' ? entry.variant : tr('完整版本');
       item.append(link, element('span', ' · ' + edition + ' · ' + Math.ceil(entry.size / (1024 * 1024)) + ' MB', 'hint'));
       return item;
     }));
@@ -713,8 +724,8 @@
       buffer.sdkJob = job.id;
       buffer.sdkMode = mode;
       if (project === openProject?.id) {
-        get('sdk-status').textContent = `工程版本 ${revision.slice(0, 10)} · 正在启动…`;
-        if (mode === 'translate') get('translation-status').textContent = '正在生成翻译模板…';
+        get('sdk-status').textContent = tr`工程版本 ${revision.slice(0, 10)} · 正在启动…`;
+        if (mode === 'translate') get('translation-status').textContent = tr('正在生成翻译模板…');
         pollSDK(project, job.id);
       }
     });
@@ -733,14 +744,14 @@
   };
   get('translation-import').onclick = () => operate(async (project, buffer) => {
     const result = await api('/api/script/sdk/translations', {project_id: project, job_id: buffer.translationJob});
-    if (buffer.dirty || buffer.id !== result.revision) throw new Error('工程已变更。请从最新保存版本重新生成模板。');
+    if (buffer.dirty || buffer.id !== result.revision) throw new Error(tr('工程已变更。请从最新保存版本重新生成模板。'));
     const files = Object.keys(result.files);
-    if (!files.length) throw new Error('SDK 未生成可导入的翻译文件。');
+    if (!files.length) throw new Error(tr('SDK 未生成可导入的翻译文件。'));
     adopt(buffer, {files: {...buffer.files, ...result.files}}, true, files[0]);
     buffer.translationJob = '';
     if (buffer === active()) {
       workspace.show('source');
-      notice(`已将 ${files.length} 个翻译模板载入草稿。`);
+      notice(tr`已将 ${files.length} 个翻译模板载入草稿。`);
     }
   });
   get('sdk-stop').onclick = () => operate(async (_, buffer) => api('/api/images/cancel', {id: buffer.sdkJob}));
@@ -751,8 +762,8 @@
     if (project !== openProject?.id) return;
     download(blob, 'prisma-renpy.zip');
     const id = response.headers.get('X-Prisma-Export-Id');
-    if (id) reportNodeOutput('export', {reference: {kind: 'export', id}, label: 'Ren’Py 工程 ZIP'});
-    notice(`已导出通过的版本 ${revision.id.slice(0, 10)}。`);
+    if (id) reportNodeOutput('export', {reference: {kind: 'export', id}, label: tr('Ren’Py 工程 ZIP')});
+    notice(tr`已导出通过的版本 ${revision.id.slice(0, 10)}。`);
   });
 
   workspace = attachScriptWorkspace({get, pane, active, api, element, button, operate, openFile, notice,
@@ -791,7 +802,7 @@
     if (get('file-dialog').open) get('file-dialog').close();
     for (const id of ['search-status', 'check-status', 'results', 'issues', 'sdk-status', 'sdk-log', 'release-status',
       'translation-status', 'languages', 'build-files']) get(id).replaceChildren();
-    get('build-variant').replaceChildren(new Option('完整版本', 'main'));
+    get('build-variant').replaceChildren(new Option(tr('完整版本'), 'main'));
     get('update-option').hidden = true;
     get('build-updates').checked = false;
     get('sdk-log').hidden = true;

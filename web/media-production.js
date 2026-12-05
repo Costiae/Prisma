@@ -16,8 +16,8 @@
     'sound-assets': 'production_audio_take',
     cues: 'production_bind_asset',
   };
-  const blank = {id: '', label: '请选择'};
-  const audioActions = {music: '播放音乐', sound: '播放音效', voice: '播放配音'};
+  const blank = {id: '', label: tr('请选择')};
+  const audioActions = {music: tr('播放音乐'), sound: tr('播放音效'), voice: tr('播放配音')};
   const portActions = {'background-image': 'background', 'cg-image': 'background', 'character-portrait': 'show',
     'character-sprites': 'show', 'music-assets': 'music', 'sound-assets': 'sound', 'voice-audio': 'voice'};
   let active, options, sequence = 0, key = '', waiting = false;
@@ -93,56 +93,56 @@
   }
 
   function fields(definition) {
-    const character = () => select('character_id', '已通过的角色', refs('character-overview', 'character-design'), {required: true});
-    const image = (label = '已导入的 PNG') => select('asset_id', label, assets('image'));
-    const audio = () => select('asset_id', '已导入的音频', assets('audio'));
-    const line = (spoken) => select('line_id', 'Scenario 台词', lineOptions(spoken), {required: true});
-    const notes = () => input('notes', '检查说明', {rows: 2, maxLength: 600});
-    const loop = (initial) => select('loop', '循环', initial
-      ? pairs(['true', '循环'], ['false', '单次播放'])
-      : pairs(['false', '单次播放'], ['true', '循环']), {placeholder: null});
-    if (definition === 'portrait-baseline') return [character(), image('已导入母版（可使用上游候选）'), notes()];
+    const character = () => select('character_id', tr('已通过的角色'), refs('character-overview', 'character-design'), {required: true});
+    const image = (label = tr('已导入的 PNG')) => select('asset_id', label, assets('image'));
+    const audio = () => select('asset_id', tr('已导入的音频'), assets('audio'));
+    const line = (spoken) => select('line_id', tr('Scenario 台词'), lineOptions(spoken), {required: true});
+    const notes = () => input('notes', tr('检查说明'), {rows: 2, maxLength: 600});
+    const loop = (initial) => select('loop', tr('循环'), initial
+      ? pairs(['true', tr('循环')], ['false', tr('单次播放')])
+      : pairs(['false', tr('单次播放')], ['true', tr('循环')]), {placeholder: null});
+    if (definition === 'portrait-baseline') return [character(), image(tr('已导入母版（可使用上游候选）')), notes()];
     if (editNodes.has(definition)) {
       return [
-        select('base_asset_id', '已通过的母版', refs('portrait-baseline', 'asset')),
-        ...(definition === 'sprite-assets' ? [input('variant', '表情差分名称', {required: true, maxLength: 80})] : []),
+        select('base_asset_id', tr('已通过的母版'), refs('portrait-baseline', 'asset')),
+        ...(definition === 'sprite-assets' ? [input('variant', tr('表情差分名称'), {required: true, maxLength: 80})] : []),
         image(),
-        select('job_id', 'ComfyUI 候选任务', jobs()),
-        ...(definition !== 'portrait-refine' ? [select('mask_asset_id', '生成所用的黑白遮罩 PNG', assets('image'))] : []),
-        input('prompt', '本次生成提示词', {rows: 2, maxLength: 4000}),
+        select('job_id', tr('ComfyUI 候选任务'), jobs()),
+        ...(definition !== 'portrait-refine' ? [select('mask_asset_id', tr('生成所用的黑白遮罩 PNG'), assets('image'))] : []),
+        input('prompt', tr('本次生成提示词'), {rows: 2, maxLength: 4000}),
         input('seed', 'Seed', {type: 'number', min: 0, max: 2147483647}),
-        input('denoise', '重绘强度', {type: 'number', min: .05, max: .95, step: .01}),
+        input('denoise', tr('重绘强度'), {type: 'number', min: .05, max: .95, step: .01}),
         notes(),
       ];
     }
     if (definition === 'cg-assets') return [
-      select('design_id', '事件 CG 需求', options.cg_designs, {required: true}), image('已导入的 CG'),
-      select('portrait_asset_id', '已通过的立绘参考', refs('portrait', 'asset')),
-      select('background_asset_id', '已通过的背景参考', refs('background', 'asset')),
-      select('job_id', '在线候选任务', jobs()),
-      input('prompt', '构图补充（用于在线生成）', {rows: 2, maxLength: 1000}),
+      select('design_id', tr('事件 CG 需求'), options.cg_designs, {required: true}), image(tr('已导入的 CG')),
+      select('portrait_asset_id', tr('已通过的立绘参考'), refs('portrait', 'asset')),
+      select('background_asset_id', tr('已通过的背景参考'), refs('background', 'asset')),
+      select('job_id', tr('在线候选任务'), jobs()),
+      input('prompt', tr('构图补充（用于在线生成）'), {rows: 2, maxLength: 1000}),
     ];
     if (definition === 'voice-baseline') return [character(),
-      select('engine', '来源', pairs(['provider', '在线服务商'], ['import', '导入音频']), {placeholder: null}),
-      input('voice', '音色名称或 ID', {required: true, maxLength: 100}),
-      input('speed', '语速', {type: 'number', min: .25, max: 4, step: .01, value: '1'}),
-      select('reference_asset', '已通过的人声参考', refs('voice-reference', 'asset')),
-      input('direction', '表演方向', {rows: 2, maxLength: 600}),
+      select('engine', tr('来源'), pairs(['provider', tr('在线服务商')], ['import', tr('导入音频')]), {placeholder: null}),
+      input('voice', tr('音色名称或 ID'), {required: true, maxLength: 100}),
+      input('speed', tr('语速'), {type: 'number', min: .25, max: 4, step: .01, value: '1'}),
+      select('reference_asset', tr('已通过的人声参考'), refs('voice-reference', 'asset')),
+      input('direction', tr('表演方向'), {rows: 2, maxLength: 600}),
     ];
-    if (definition === 'voice-assets') return [line(true), select('profile_id', '已通过的角色声线',
+    if (definition === 'voice-assets') return [line(true), select('profile_id', tr('已通过的角色声线'),
       refs('voice-baseline', 'voice-profile')), audio(),
-      input('text', '日语台词（留空使用 Scenario 台词）', {rows: 2, maxLength: 4096})];
+      input('text', tr('日语台词（留空使用 Scenario 台词）'), {rows: 2, maxLength: 4096})];
     if (definition === 'music-assets' || definition === 'sound-assets') return [
-      line(), input('name', '音频名称', {maxLength: 100, required: true}),
-      select('engine', '来源', pairs(['import', '导入音频'], ['elevenlabs', 'ElevenLabs']), {placeholder: null}),
+      line(), input('name', tr('音频名称'), {maxLength: 100, required: true}),
+      select('engine', tr('来源'), pairs(['import', tr('导入音频')], ['elevenlabs', 'ElevenLabs']), {placeholder: null}),
       audio(), loop(definition === 'music-assets'),
-      input('seconds', '生成时长（秒）', {type: 'number', min: .5, max: 600, step: .1}),
-      input('prompt', '生成提示词', {rows: 3, maxLength: 4000}),
+      input('seconds', tr('生成时长（秒）'), {type: 'number', min: .5, max: 600, step: .1}),
+      input('prompt', tr('生成提示词'), {rows: 3, maxLength: 4000}),
     ];
     if (definition === 'cues') return [
-      line(), select('action', '动作', pairs(['background', '切换背景或 CG'], ['show', '显示立绘或表情'],
-        ...Object.entries(audioActions)), {placeholder: null}), select('asset_id', '已通过的上游素材', [], {required: true}),
-      input('actor', '立绘角色（可由素材或台词获取）', {maxLength: 100}),
+      line(), select('action', tr('动作'), pairs(['background', tr('切换背景或 CG')], ['show', tr('显示立绘或表情')],
+        ...Object.entries(audioActions)), {placeholder: null}), select('asset_id', tr('已通过的上游素材'), [], {required: true}),
+      input('actor', tr('立绘角色（可由素材或台词获取）'), {maxLength: 100}),
     ];
     return [];
   }
@@ -178,8 +178,8 @@
       img.src = url;
       return img;
     };
-    const original = picture(base, '已通过的母版');
-    const layer = picture(candidate, '候选叠图');
+    const original = picture(base, tr('已通过的母版'));
+    const layer = picture(candidate, tr('候选叠图'));
     holder.append(original, layer);
     const slider = node('input');
     Object.assign(slider, {type: 'range', min: 0, max: 100, value: 50});
@@ -190,11 +190,11 @@
     dims.className = 'hint';
     const measure = () => {
       if (!original.naturalWidth || !layer.naturalWidth) return;
-      dims.textContent = `母版 ${original.naturalWidth}×${original.naturalHeight} · 候选 ${layer.naturalWidth}×${layer.naturalHeight}`;
+      dims.textContent = tr`母版 ${original.naturalWidth}×${original.naturalHeight} · 候选 ${layer.naturalWidth}×${layer.naturalHeight}`;
     };
     original.onload = layer.onload = measure;
     measure();
-    get('preview').replaceChildren(holder, wrap('候选不透明度', slider), dims);
+    get('preview').replaceChildren(holder, wrap(tr('候选不透明度'), slider), dims);
   }
 
   function renderPreview() {
@@ -216,7 +216,7 @@
     const readJob = async () => {
       try {
         const response = await fetch(`/api/images/jobs/${encodeURIComponent(job)}`);
-        if (!response.ok) throw new Error('候选任务读取失败。');
+        if (!response.ok) throw new Error(tr('候选任务读取失败。'));
         const task = await response.json();
         if (requestId !== previewRequest) return;
         feedback(task.error || task.phase || task.state, task.state === 'failed');
@@ -242,7 +242,7 @@
     const before = current === key ? readSelection() : {};
     key = current;
     const ticket = ++sequence;
-    feedback('正在读取本节点的输入与素材…');
+    feedback(tr('正在读取本节点的输入与素材…'));
     try {
       const response = await request('/api/pipeline/media-options', scope);
       const result = await response.json();
@@ -263,7 +263,7 @@
         control('asset_id').value = values.asset_id;
       }
       get('generate').hidden = !canGenerate(active.definition);
-      get('save').textContent = ({cues: '绑定到台词', 'voice-baseline': '登记声线', 'voice-assets': '生成或登记配音'})[active.definition] || '登记候选';
+      get('save').textContent = ({cues: tr('绑定到台词'), 'voice-baseline': tr('登记声线'), 'voice-assets': tr('生成或登记配音')})[active.definition] || tr('登记候选');
       feedback('');
       renderPreview();
     } catch (error) {
@@ -302,7 +302,7 @@
     const button = get(generate ? 'generate' : 'save');
     button.disabled = true;
     button.dataset.busy = 'true';
-    feedback('正在运行本节点…');
+    feedback(tr('正在运行本节点…'));
     try {
       if (scope.definition === 'cues') {
         await flushProjectWrite();
@@ -316,12 +316,12 @@
       } else {
         if (scope.definition === 'cues') await loadProject(scope.project_id, undefined, 'stage-cues');
         const refs = Object.values(result.output_references || {}).flat();
-        reportNodeOutput(scope.node, {references: refs, runId: result.workflow_run_id, label: '已登记待审核成果'});
+        reportNodeOutput(scope.node, {references: refs, runId: result.workflow_run_id, label: tr('已登记待审核成果')});
         const audio = result.audio;
         if (audio?.url) {
           get('preview').replaceChildren(audioPreview(audio));
         }
-        feedback('已登记，请试听或查看候选后通过。');
+        feedback(tr('已登记，请试听或查看候选后通过。'));
       }
     } catch (error) {
       feedback(error.message, true);

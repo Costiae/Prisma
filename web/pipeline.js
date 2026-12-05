@@ -1,11 +1,11 @@
 const requestNodeMethod = (() => {
-  const kinds = {live: '已接通', partial: '手动处理', plan: '尚未接入', reference: '参考输入'};
-  const nodeStateLabels = {unfinished: '未完成', waiting_upstream: '等待上游', waiting_processing: '等待处理',
-    processing: '处理中', waiting_review: '等待审核', released: '已通过', skipped: '被跳过'};
-  const resourceNames = {source: '原文', scenario: '剧本', cues: '演出', prompt: '提示词',
-    asset: '素材', job: '任务', artifact: '产物', model: '模型', lora: 'LoRA',
-    dataset: '数据集', revision: '项目版本', export: '导出', tool: '工具', script: '脚本',
-    'work-style': '作品风格', 'scene-design': '场景背景', 'character-design': '角色', 'chapter-brief': '章节梗概'};
+  const kinds = {live: tr('已接通'), partial: tr('手动处理'), plan: tr('尚未接入'), reference: tr('参考输入')};
+  const nodeStateLabels = {unfinished: tr('未完成'), waiting_upstream: tr('等待上游'), waiting_processing: tr('等待处理'),
+    processing: tr('处理中'), waiting_review: tr('等待审核'), released: tr('已通过'), skipped: tr('被跳过')};
+  const resourceNames = {source: tr('原文'), scenario: tr('剧本'), cues: tr('演出'), prompt: tr('提示词'),
+    asset: tr('素材'), job: tr('任务'), artifact: tr('产物'), model: tr('模型'), lora: 'LoRA',
+    dataset: tr('数据集'), revision: tr('项目版本'), export: tr('导出'), tool: tr('工具'), script: tr('脚本'),
+    'work-style': tr('作品风格'), 'scene-design': tr('场景背景'), 'character-design': tr('角色'), 'chapter-brief': tr('章节梗概')};
   let state;
   let catalog = [];
   let catalogKey = '';
@@ -24,6 +24,7 @@ const requestNodeMethod = (() => {
   let mountedStage = '';
   let mountedPanels = [];
   const previewRequests = new WeakMap();
+  const englishNodeSize = {nodeWidth: 184, nodeHeight: 76};
   let previewSequence = 0;
   const drafts = new Map();
   const outputs = new Map();
@@ -57,7 +58,7 @@ const requestNodeMethod = (() => {
   const selected = () => selectedNode;
   const head = (node) => state?.nodes[node];
   const published = (node) => state?.published?.[node];
-  const stageTitle = (node) => ({raw: '原文', scenario: '剧本 Scenario'})[node] || nodesById.get(node)?.title || node;
+  const stageTitle = (node) => workflowNodeTitle(node, nodesById.get(node)?.title);
   const draftKey = () => `${openProject?.id}/${selected()}`;
   const incoming = (node) => state?.roadmap.edges.filter((edge) => edge.target === node) || [];
   const outgoing = (node) => (state?.roadmap.edges.filter((edge) => edge.source === node) || [])
@@ -162,10 +163,10 @@ const requestNodeMethod = (() => {
     if (!Array.isArray(story?.chapters)) return false;
     const chapters = story.chapters;
     const scenes = chapters.flatMap((chapter) => chapter.scenes);
-    panel.append(element('p', `${chapters.length} 章 · ${scenes.length} 场`, 'hint'));
+    panel.append(element('p', tr`${chapters.length} 章 · ${scenes.length} 场`, 'hint'));
     const append = (parent, chapter, lines) => {
       if (!lines.length) return;
-      parent.append(element('h4', chapter.title || `第 ${chapter.id} 章`));
+      parent.append(element('h4', chapter.title || tr`第 ${chapter.id} 章`));
       for (const line of lines) parent.append(element('p', line.speaker ? `${line.speaker}：${line.text}` : line.text));
     };
     let remaining = 12;
@@ -176,12 +177,12 @@ const requestNodeMethod = (() => {
       if (remaining <= 0) break;
     }
     if (editable) {
-      const full = element('a', '打开完整剧本');
+      const full = element('a', tr('打开完整剧本'));
       full.href = '#scene-panel';
       panel.append(full);
     } else if (scenes.reduce((count, scene) => count + scene.lines.length, 0) > 12) {
       const details = element('details');
-      details.append(element('summary', '展开完整剧本'));
+      details.append(element('summary', tr('展开完整剧本')));
       details.addEventListener('toggle', () => {
         if (!details.open || details.childElementCount > 1) return;
         for (const chapter of chapters) append(details, chapter, chapter.scenes.flatMap((scene) => scene.lines));
@@ -196,7 +197,7 @@ const requestNodeMethod = (() => {
     previewRequests.set(panel, sequence);
     const project = openProject?.id;
     panel.hidden = false;
-    panel.replaceChildren(element('p', '正在读取产物…'));
+    panel.replaceChildren(element('p', tr('正在读取产物…')));
     try {
       const response = await request('/api/images/library/item', {kind: resource.kind, id: resource.id});
       const item = await response.json();
@@ -218,13 +219,13 @@ const requestNodeMethod = (() => {
           player.setAttribute('aria-label', item.label);
           panel.append(player);
         }
-        const link = element('a', '打开文件');
+        const link = element('a', tr('打开文件'));
         link.href = url;
         panel.append(link);
       }
       if (content != null && !(resource.kind === 'scenario' && scenarioPreview(panel, content))) panel.append(element('pre',
         typeof content === 'string' ? content : JSON.stringify(content, null, 2), 'stage-version-content'));
-      if (meta.family) panel.append(element('p', `底模系列 · ${meta.family}`, 'hint'));
+      if (meta.family) panel.append(element('p', tr`底模系列 · ${meta.family}`, 'hint'));
       if (scroll) panel.scrollIntoView({block: 'nearest'});
     } catch (error) {
       if (sequence === previewRequests.get(panel) && project === openProject?.id) {
@@ -235,35 +236,35 @@ const requestNodeMethod = (() => {
 
   function renderVersion(item) {
     const block = document.createDocumentFragment();
-    const version = element('p', `版本 ${item.id.slice(0, 10)} `, 'stage-version-id');
+    const version = element('p', tr`版本 ${item.id.slice(0, 10)} `, 'stage-version-id');
     version.title = item.id;
-    const copy = element('button', '复制版本 ID', 'text-button');
+    const copy = element('button', tr('复制版本 ID'), 'text-button');
     copy.type = 'button';
     copy.onclick = async () => {
-      try { await navigator.clipboard.writeText(item.id); showMessage('已复制版本 ID。'); }
+      try { await navigator.clipboard.writeText(item.id); showMessage(tr('已复制版本 ID。')); }
       catch (error) { showMessage(error.message, true); }
     };
     version.append(copy);
     block.append(version);
     if (inputVersionsChanged(selected(), item)) {
-      block.append(element('p', '待复核 · 上游已提供新版本。', 'stage-changed-input'));
+      block.append(element('p', tr('待复核 · 上游已提供新版本。'), 'stage-changed-input'));
     }
     const recordedInputs = item.inputs || {};
     const currentInputs = selectedInputs(selected()).received;
     const sources = new Set([...Object.keys(recordedInputs), ...Object.keys(currentInputs)]);
     if (sources.size) {
       const details = element('details');
-      details.append(element('summary', '对照输入版本'));
+      details.append(element('summary', tr('对照输入版本')));
       const list = element('ul', '', 'stage-reference-list');
       const shortId = (id) => {
-        const short = element('code', id ? id.slice(0, 10) : '无');
+        const short = element('code', id ? id.slice(0, 10) : tr('无'));
         if (id) short.title = id;
         return short;
       };
       for (const source of sources) {
         const row = element('li');
-        const versions = element('span', '审核时 ');
-        versions.append(shortId(recordedInputs[source]), ' · 当前 ', shortId(currentInputs[source]));
+        const versions = element('span', tr('审核时 '));
+        versions.append(shortId(recordedInputs[source]), tr(' · 当前 '), shortId(currentInputs[source]));
         row.append(stageLink(source), versions);
         list.append(row);
       }
@@ -298,7 +299,7 @@ const requestNodeMethod = (() => {
   }
 
   function approvedBack() {
-    const button = element('button', '返回资产列表', 'text-button approved-back');
+    const button = element('button', tr('返回资产列表'), 'text-button approved-back');
     button.type = 'button';
     button.onclick = approvedListView;
     return button;
@@ -315,7 +316,7 @@ const requestNodeMethod = (() => {
     approvedDetail.hidden = !item;
     approvedDetail.replaceChildren();
     if (!item) return;
-    approvedDetail.append(approvedBack(), element('p', '正在读取成果…', 'hint'));
+    approvedDetail.append(approvedBack(), element('p', tr('正在读取成果…'), 'hint'));
     const project = openProject.id;
     try {
       const response = await request('/api/pipeline/approved', {project_id: project, node: item.node});
@@ -323,19 +324,20 @@ const requestNodeMethod = (() => {
       if (sequence !== approvedDetailRequest || project !== openProject?.id) return;
       const entry = result.items[0];
       if (entry?.id !== item.id) {
-        approvedDetail.replaceChildren(approvedBack(), element('p', '成果版本已变更，请刷新列表。', 'hint'));
+        approvedDetail.replaceChildren(approvedBack(), element('p', tr('成果版本已变更，请刷新列表。'), 'hint'));
         return;
       }
       const heading = element('div', '', 'approved-detail-heading');
-      heading.append(element('h2', entry.title), element('span', entry.needs_review ? '待复核' : '已通过',
+      const title = workflowNodeTitle(entry.node, entry.title);
+      heading.append(element('h2', title), element('span', entry.needs_review ? tr('待复核') : tr('已通过'),
         entry.needs_review ? 'approved-review' : 'approved-passed'));
       const actions = element('div', '', 'approved-actions');
-      const open = element('a', '打开节点');
+      const open = element('a', tr('打开节点'));
       open.href = `#stage-${entry.node}`;
-      const retry = element('button', '退回修改');
+      const retry = element('button', tr('退回修改'));
       retry.type = 'button';
       retry.addEventListener('click', async () => {
-        if (project !== openProject?.id || !confirm(`将「${entry.title}」退回修改？当前结果会停止向下游传递。`)) return;
+        if (project !== openProject?.id || !confirm(tr`将「${title}」退回修改？当前结果会停止向下游传递。`)) return;
         retry.disabled = true;
         try {
           await request('/api/pipeline/action', {project_id: project, node: entry.node, decision: 'withdraw', base: entry.current_version || entry.id});
@@ -350,11 +352,11 @@ const requestNodeMethod = (() => {
         }
       });
       actions.append(open, retry);
-      const version = element('p', `版本 ${entry.id.slice(0, 10)} · ${new Date(entry.updated).toLocaleString('zh-CN')}`,
+      const version = element('p', tr`版本 ${entry.id.slice(0, 10)} · ${new Date(entry.updated).toLocaleString(prismaLocale)}`,
         'stage-version-id');
       version.title = entry.id;
       approvedDetail.replaceChildren(approvedBack(), heading, version, actions);
-      if (entry.needs_review) approvedDetail.append(element('p', '直接上游的通过版本已变化。', 'hint'));
+      if (entry.needs_review) approvedDetail.append(element('p', tr('直接上游的通过版本已变化。'), 'hint'));
       if (entry.content) approvedDetail.append(element('pre', entry.content, 'stage-version-content'));
       if (entry.references.length) {
         const preview = element('div', '', 'stage-resource-preview approved-preview');
@@ -362,7 +364,7 @@ const requestNodeMethod = (() => {
         preview.hidden = true;
         const list = element('ul', '', 'stage-reference-list');
         list.append(...resourceList(entry.references, preview));
-        approvedDetail.append(element('h3', '关联资源'), list, preview);
+        approvedDetail.append(element('h3', tr('关联资源')), list, preview);
         const lead = entry.references.find(({kind}) => ['asset', 'artifact', 'source', 'scenario', 'prompt'].includes(kind));
         if (lead) previewResource(lead, preview, false);
       }
@@ -376,7 +378,7 @@ const requestNodeMethod = (() => {
   function renderApproved(force = false) {
     const query = approvedQuery.value.trim().toLocaleLowerCase();
     const matches = approvedItems.filter((item) => (!approvedFilter.value || approvedFilter.value === item.node)
-      && (!query || [item.title, item.id, item.content, ...item.references.flatMap((ref) => [ref.label, ref.id])]
+      && (!query || [item.title, workflowNodeTitle(item.node, item.title), item.id, item.content, ...item.references.flatMap((ref) => [ref.label, ref.id])]
         .some((value) => value.toLocaleLowerCase().includes(query))));
     approvedList.replaceChildren(...matches.map((item) => {
       const row = element('li');
@@ -384,11 +386,11 @@ const requestNodeMethod = (() => {
       button.type = 'button';
       button.dataset.version = item.id;
       const heading = element('span', '', 'approved-row-heading');
-      heading.append(element('strong', item.title));
-      if (item.needs_review) heading.append(element('span', '待复核', 'approved-review'));
+      heading.append(element('strong', workflowNodeTitle(item.node, item.title)));
+      if (item.needs_review) heading.append(element('span', tr('待复核'), 'approved-review'));
       const lead = item.references.find((ref) => ref.kind === 'asset') || item.references[0];
-      const summary = lead?.label || item.content || `版本 ${item.id.slice(0, 10)}`;
-      const more = item.references.length > 1 ? ` · 另有 ${item.references.length - 1} 项资源` : '';
+      const summary = lead?.label || item.content || tr`版本 ${item.id.slice(0, 10)}`;
+      const more = item.references.length > 1 ? tr` · 另有 ${item.references.length - 1} 项资源` : '';
       button.append(heading, element('span', summary + more, 'approved-row-summary'));
       button.addEventListener('click', () => {
         approvedView.dataset.detail = '';
@@ -402,8 +404,8 @@ const requestNodeMethod = (() => {
     empty.hidden = matches.length > 0;
     field('approved-clear').hidden = !approvedItems.length || (!query && !approvedFilter.value);
     if (!matches.length) approvedView.removeAttribute('data-detail');
-    empty.textContent = approvedItems.length ? '没有符合筛选条件的成果。' : '在任一制作节点点击「通过」，成果就会出现在这里。';
-    approvedStatus.textContent = `${matches.length} 项成果`;
+    empty.textContent = approvedItems.length ? tr('没有符合筛选条件的成果。') : tr('在任一制作节点点击「通过」，成果就会出现在这里。');
+    approvedStatus.textContent = tr`${matches.length} 项成果`;
     const selected = matches.find((item) => item.id === approvedSelection) || matches[0];
     showApproved(selected, force);
   }
@@ -413,7 +415,7 @@ const requestNodeMethod = (() => {
     if (!project || approvedView.hidden) return;
     const sequence = ++approvedRequest;
     field('approved-refresh').disabled = true;
-    approvedStatus.textContent = '正在读取已通过成果…';
+    approvedStatus.textContent = tr('正在读取已通过成果…');
     field('approved-empty').hidden = true;
     try {
       const response = await request('/api/pipeline/approved', {project_id: project});
@@ -421,12 +423,12 @@ const requestNodeMethod = (() => {
       if (sequence !== approvedRequest || project !== openProject?.id) return;
       approvedItems = result.items;
       const filter = approvedFilter.value;
-      approvedFilter.replaceChildren(new Option('全部节点', ''),
-        ...approvedItems.map((item) => new Option(item.title, item.node)));
+      approvedFilter.replaceChildren(new Option(tr('全部节点'), ''),
+        ...approvedItems.map((item) => new Option(workflowNodeTitle(item.node, item.title), item.node)));
       if (approvedItems.some((item) => item.node === filter)) approvedFilter.value = filter;
       renderApproved(true);
     } catch (error) {
-      if (sequence === approvedRequest) approvedStatus.textContent = `无法读取成果。${error.message}`;
+      if (sequence === approvedRequest) approvedStatus.textContent = tr`无法读取成果。${error.message}`;
     } finally {
       if (sequence === approvedRequest) field('approved-refresh').disabled = false;
     }
@@ -462,7 +464,7 @@ const requestNodeMethod = (() => {
     pipeline.querySelector('.flow-workbench').hidden = !nodes.length;
     for (const id of ['flow-list-toggle', 'flow-locate', 'flow-zoom-out', 'flow-zoom-in']) field(id).disabled = !nodes.length;
     syncNodeNavigation(nodes);
-    const layout = layoutRoadmap({nodes, edges});
+    const layout = layoutRoadmap({nodes, edges}, prismaLocale === 'en' ? englishNodeSize : undefined);
     nodesById = new Map(state.roadmap.nodes.map((node) => [node.id, node]));
     startNode = nodesById.has('raw') ? 'raw'
       : nodes.find(({id}) => !edges.some((edge) => edge.target === id && !edge.feedback))?.id || '';
@@ -503,10 +505,10 @@ const requestNodeMethod = (() => {
       heading.scope = 'row';
       heading.append(stageButton(node, 'flow-table-node'));
       row.append(heading);
-      row.insertCell().append(links(incoming(node.id).map((edge) => edge.source), '由作者提供'),
-        document.createTextNode(node.input));
-      row.insertCell().textContent = node.output;
-      row.insertCell().append(links(outgoing(node.id).map((edge) => edge.target), '在此归档'));
+      row.insertCell().append(links(incoming(node.id).map((edge) => edge.source), tr('由作者提供')),
+        document.createTextNode(localizePrisma(node.input)));
+      row.insertCell().textContent = localizePrisma(node.output);
+      row.insertCell().append(links(outgoing(node.id).map((edge) => edge.target), tr('在此归档')));
     }
     mountedRoadmap = signature;
   }
@@ -569,7 +571,7 @@ const requestNodeMethod = (() => {
       const start = field('flow-start');
       start.hidden = !startNode;
       start.href = `#stage-${startNode}`;
-      start.textContent = startNode === 'raw' ? raw.value.trim() ? '审核原文' : '录入原文' : `打开${stageTitle(startNode)}`;
+      start.textContent = startNode === 'raw' ? raw.value.trim() ? tr('审核原文') : tr('录入原文') : tr`打开${stageTitle(startNode)}`;
       const shortcuts = field('flow-shortcuts');
       const targets = state.roadmap.nodes.filter((node) => !node.parent_group && node.id !== startNode && node.kind !== 'plan'
         && (node.panels?.length || node.steps?.length || hasGenericMethod(node))
@@ -613,7 +615,7 @@ const requestNodeMethod = (() => {
       button.dataset.flowStatus = status;
       button.title = `${stageTitle(node)} · ${value}`;
       if (button.classList.contains('stage-mini-node')) {
-        button.setAttribute('aria-label', button.title + (button.dataset.neighbor === 'focus' ? ' · 当前节点' : ''));
+        button.setAttribute('aria-label', button.title + (button.dataset.neighbor === 'focus' ? tr(' · 当前节点') : ''));
       }
     }
   }
@@ -683,24 +685,24 @@ const requestNodeMethod = (() => {
     const node = nodesById.get(selected());
     if (!node || !state || !activeStage) return;
     const summary = pipelineSummaries[node.activity || node.snapshot] || kinds[node.kind || 'live'];
-    const snapshot = {source: '原文', scenario: '剧本', assets: '项目素材', cues: '演出绑定'}[node.snapshot];
+    const snapshot = {source: tr('原文'), scenario: tr('剧本'), assets: tr('项目素材'), cues: tr('演出绑定')}[node.snapshot];
     const status = nodeStatus(node.id);
     const inputs = selectedInputs(node.id);
-    const missing = inputs.missing.map((port) => port.title);
+    const missing = inputs.missing.map((port) => localizePrisma(port.title));
     const blocked = field('stage-blocked');
     const unavailable = node.available === false;
     const blockedKey = [node.id, unavailable, missing, inputs.missing.flatMap((port) => port.sources)].join(':');
     blocked.hidden = !missing.length && !unavailable;
     if (blocked.dataset.key !== blockedKey) {
       blocked.dataset.key = blockedKey;
-      const title = unavailable ? '所需的节点类型版本不可用。请在插件管理中启用或恢复对应版本。'
-        : node.id === 'scenario' ? '先通过原文，才能生成或导入剧本。'
-        : `还需要${missing.join('、')}。`;
+      const title = unavailable ? tr('所需的节点类型版本不可用。请在插件管理中启用或恢复对应版本。')
+        : node.id === 'scenario' ? tr('先通过原文，才能生成或导入剧本。')
+        : tr`还需要${missing.join('、')}。`;
       const links = element('div', '', 'stage-table-links');
       for (const source of new Set(inputs.missing.flatMap((port) =>
         port.sources.map((option) => port.options?.[option]?.source || option)))) {
         const link = stageLink(source);
-        link.textContent = `去${stageTitle(source)}节点`;
+        link.textContent = tr`去${stageTitle(source)}节点`;
         links.append(link);
       }
       blocked.replaceChildren(element('p', title), links);
@@ -708,24 +710,24 @@ const requestNodeMethod = (() => {
     field('flow-detail-state').textContent = summary;
     const targets = outgoing(node.id).map((edge) => edge.target);
     const retryTool = field(node.retry_control);
-    const retryHint = node.id === 'scenario' ? '重试会使用本页参数重新生成剧本。'
-      : retryTool && !retryTool.disabled ? `重试会再次执行「${retryTool.textContent.trim()}」。`
-      : snapshot && readySnapshot(node.id) ? `重试会重新载入项目中的${snapshot}。`
-      : '重试后可调整本页的内容或产物。';
-    const delivery = targets.length === 1 ? `通过后发送到${stageTitle(targets[0])}。`
-      : targets.length ? `通过后发送到 ${targets.length} 个直接下游。` : '通过后归档此成果。';
+    const retryHint = node.id === 'scenario' ? tr('重试会使用本页参数重新生成剧本。')
+      : retryTool && !retryTool.disabled ? tr`重试会再次执行「${retryTool.textContent.trim()}」。`
+      : snapshot && readySnapshot(node.id) ? tr`重试会重新载入项目中的${snapshot}。`
+      : tr('重试后可调整本页的内容或产物。');
+    const delivery = targets.length === 1 ? tr`通过后发送到${stageTitle(targets[0])}。`
+      : targets.length ? tr`通过后发送到 ${targets.length} 个直接下游。` : tr('通过后归档此成果。');
     const guidance = {
-      unfinished: '请先准备可审核的成果。',
-      waiting_upstream: `补齐${missing.join('、')}后可继续。`,
-      waiting_processing: '完成制作后可以审核成果。',
-      processing: '任务处理中，完成后可以审核成果。',
+      unfinished: tr('请先准备可审核的成果。'),
+      waiting_upstream: tr`补齐${missing.join('、')}后可继续。`,
+      waiting_processing: tr('完成制作后可以审核成果。'),
+      processing: tr('任务处理中，完成后可以审核成果。'),
       waiting_review: delivery,
-      released: `版本 ${head(node.id)?.id.slice(0, 10) || ''} 已通过。`,
-      skipped: '直接下游已使用其他输入完成，本节点暂无需提供产物。',
+      released: tr`版本 ${head(node.id)?.id.slice(0, 10) || ''} 已通过。`,
+      skipped: tr('直接下游已使用其他输入完成，本节点暂无需提供产物。'),
     };
     const passable = !missing.length && !busy && status !== 'processing' && Object.keys(passPayload()).length > 0;
     field('stage-next-step').textContent = missing.length ? guidance.waiting_upstream
-      : status === 'waiting_review' && !passable ? '请先选用或生成可审核的成果。' : guidance[status];
+      : status === 'waiting_review' && !passable ? tr('请先选用或生成可审核的成果。') : guidance[status];
     field('stage-retry-hint').textContent = retryHint;
     const links = field('stage-delivery-links');
     const delivered = head(node.id)?.status === 'released' ? [...new Set(targets)] : [];
@@ -749,8 +751,8 @@ const requestNodeMethod = (() => {
       }
       field('draft').classList.toggle('primary', !missing.length && !review);
       field('stage-output-heading').textContent = scenario.value || head(node.id)?.references.some(({kind}) => kind === 'scenario')
-        ? '剧本预览' : '本节点成果';
-    } else field('stage-output-heading').textContent = '本节点成果';
+        ? tr('剧本预览') : tr('本节点成果');
+    } else field('stage-output-heading').textContent = tr('本节点成果');
     arrangeTask();
   }
 
@@ -790,8 +792,8 @@ const requestNodeMethod = (() => {
       [...upstream, ...downstream].map((edge) => Boolean(release(edge)))]);
     if (key === neighborhoodKey) return;
     neighborhoodKey = key;
-    const boxWidth = 148;
-    const boxHeight = 60;
+    const {nodeWidth: boxWidth, nodeHeight: boxHeight} = prismaLocale === 'en'
+      ? englishNodeSize : {nodeWidth: 148, nodeHeight: 60};
     const gap = 40;
     const pad = 4;
     const height = boxHeight + 2 * pad;
@@ -800,7 +802,7 @@ const requestNodeMethod = (() => {
     const container = field('stage-neighborhood');
     container.style.width = `${width}px`;
     container.style.height = `${height}px`;
-    container.setAttribute('aria-label', `直接上游 ${upstream.length} 个，当前节点 ${stageTitle(node)}，直接下游 ${downstream.length} 个`);
+    container.setAttribute('aria-label', tr`直接上游 ${upstream.length} 个，当前节点 ${stageTitle(node)}，直接下游 ${downstream.length} 个`);
     container.replaceChildren();
     const svg = svgElement('svg', {class: 'flow-edges stage-mini-edges',
       viewBox: `0 0 ${width} ${height}`, 'aria-hidden': 'true'});
@@ -844,11 +846,11 @@ const requestNodeMethod = (() => {
     }
     const toggle = field('stage-neighbors-toggle');
     toggle.hidden = !upstream.length && !downstream.length;
-    toggle.dataset.label = downstream.length > 1 ? `其余 ${downstream.length - 1} 个下游` : '查看关系';
+    toggle.dataset.label = downstream.length > 1 ? tr`其余 ${downstream.length - 1} 个下游` : tr('查看关系');
     if (toggle.getAttribute('aria-expanded') !== 'true') toggle.textContent = toggle.dataset.label;
     const links = field('stage-neighbor-links');
     links.replaceChildren();
-    for (const [label, edges, idKey] of [['上游', upstream, 'source'], ['下游', downstream, 'target']]) {
+    for (const [label, edges, idKey] of [[tr('上游'), upstream, 'source'], [tr('下游'), downstream, 'target']]) {
       if (!edges.length) continue;
       const group = element('div', '', 'stage-neighbor-group');
       group.append(element('strong', label), ...[...new Set(edges.map((edge) => edge[idKey]))].map(stageLink));
@@ -859,7 +861,7 @@ const requestNodeMethod = (() => {
   function showNeighborhoodDetails(open) {
     const toggle = field('stage-neighbors-toggle');
     toggle.setAttribute('aria-expanded', String(open));
-    toggle.textContent = open ? '收起关系' : toggle.dataset.label || '查看关系';
+    toggle.textContent = open ? tr('收起关系') : toggle.dataset.label || tr('查看关系');
     field('stage-neighbor-details').hidden = !open;
     field('stage-tools-link').hidden = !open;
   }
@@ -885,7 +887,8 @@ const requestNodeMethod = (() => {
     const focused = document.activeElement?.dataset.inputPort;
     list.replaceChildren(...inputs.ports.map((port) => {
       const row = element('li');
-      const label = element('strong', port.title);
+      const title = localizePrisma(port.title);
+      const label = element('strong', title);
       row.append(label);
       const ready = Object.keys(port.available);
       const sourceLabel = (option) => {
@@ -895,7 +898,7 @@ const requestNodeMethod = (() => {
       if (ready.length > 1) {
         const select = element('select');
         select.dataset.inputPort = port.id;
-        select.setAttribute('aria-label', `${port.title}来源`);
+        select.setAttribute('aria-label', tr`${title}来源`);
         select.append(...ready.map((source) => new Option(
           `${sourceLabel(source)} · ${port.available[source].slice(0, 10)}`, source)));
         select.value = port.selected;
@@ -912,8 +915,8 @@ const requestNodeMethod = (() => {
         row.append(select);
       } else {
         const source = ready[0];
-        const note = source ? `已收到 ${sourceLabel(source)} · ${port.available[source].slice(0, 10)}`
-          : port.required ? `等待 ${port.sources.map(sourceLabel).join(' 或 ') || '可用来源'}` : '可选';
+        const note = source ? tr`已收到 ${sourceLabel(source)} · ${port.available[source].slice(0, 10)}`
+          : port.required ? tr`等待 ${port.sources.map(sourceLabel).join(tr(' 或 ')) || tr('可用来源')}` : tr('可选');
         row.append(element('span', note, 'stage-version-id'));
       }
       return row;
@@ -1016,7 +1019,7 @@ const requestNodeMethod = (() => {
     const old = select.value;
     const status = field('stage-resource-status');
     catalog = [];
-    select.replaceChildren(new Option('正在查找资源…', ''));
+    select.replaceChildren(new Option(tr('正在查找资源…'), ''));
     status.textContent = '';
     updateButtons();
     try {
@@ -1024,15 +1027,15 @@ const requestNodeMethod = (() => {
       const result = await response.json();
       if (sequence !== catalogRequest || key !== catalogKey || node !== selected()) return;
       catalog = result.items;
-      select.replaceChildren(new Option(catalog.length ? '请选择产物' : '没有匹配的产物', ''),
-        ...catalog.map((item) => new Option(`${resourceNames[item.kind] || item.kind} · ${item.label}${item.shared ? ' · 共享' : ''}`,
+      select.replaceChildren(new Option(catalog.length ? tr('请选择产物') : tr('没有匹配的产物'), ''),
+        ...catalog.map((item) => new Option(`${resourceNames[item.kind] || item.kind} · ${item.label}${item.shared ? tr(' · 共享') : ''}`,
           resourceKey(item))));
       if (catalog.some((item) => resourceKey(item) === old)) select.value = old;
       updateButtons();
       updateNodeStatuses();
     } catch (error) {
       if (sequence !== catalogRequest) return;
-      select.replaceChildren(new Option('资源列表读取失败', ''));
+      select.replaceChildren(new Option(tr('资源列表读取失败'), ''));
       status.textContent = error.message;
       catalogKey = '';
     }
@@ -1055,7 +1058,7 @@ const requestNodeMethod = (() => {
     for (const id of panels) {
       const panel = field(id);
       if (!panel) continue;
-      const marker = document.createComment(`位置 · ${id}`);
+      const marker = document.createComment(tr`位置 · ${id}`);
       panel.before(marker);
       mountedPanels.push({panel, marker, wasOpen: panel.open});
       const area = definition.panel_areas?.[id];
@@ -1112,7 +1115,7 @@ const requestNodeMethod = (() => {
         location.hash = `stage-${result.node}`;
         await refresh();
       } else {
-        showMessage('内部步骤已完成，可查看公开输出。');
+        showMessage(tr('内部步骤已完成，可查看公开输出。'));
       }
     } catch (error) {
       if (openProject?.id === project && activeStage === node) showMessage(error.message, true);
@@ -1127,7 +1130,7 @@ const requestNodeMethod = (() => {
   function previewJob(id, container, stillCurrent, onPick) {
     return fetch(`/api/images/jobs/${encodeURIComponent(id)}`)
       .then((response) => {
-        if (!response.ok) throw new Error('无法读取立绘任务。');
+        if (!response.ok) throw new Error(tr('无法读取立绘任务。'));
         return response.json();
       }).then((job) => {
         if (!stillCurrent()) return;
@@ -1139,7 +1142,7 @@ const requestNodeMethod = (() => {
           const caption = element('figcaption', item.label || item.name);
           figure.append(image, caption);
           if (onPick) {
-            const button = element('button', '选用候选');
+            const button = element('button', tr('选用候选'));
             button.type = 'button';
             button.onclick = () => onPick(item.name);
             caption.append(button);
@@ -1161,7 +1164,7 @@ const requestNodeMethod = (() => {
       const key = JSON.stringify([runtimeFormKey, binding?.version]);
       if (key !== character.dataset.key) {
         character.dataset.key = key;
-        character.replaceChildren(new Option('选择角色', ''), ...(refs || [])
+        character.replaceChildren(new Option(tr('选择角色'), ''), ...(refs || [])
           .filter((ref) => ref.kind === 'character-design').map((ref) => new Option(ref.label, ref.id)));
         if (character.options.length === 2) character.selectedIndex = 1;
       }
@@ -1178,7 +1181,7 @@ const requestNodeMethod = (() => {
     if (id) previewJob(id, gallery, () => candidateKey === key, (name) => {
       const args = field('stage-runtime-arguments');
       try {
-        args.value = JSON.stringify({...mapping(args.value, '运行参数'), name}, null, 2);
+        args.value = JSON.stringify({...mapping(args.value, tr('运行参数')), name}, null, 2);
         runtimeForm.requestSubmit();
       } catch (error) {
         showMessage(error.message, true);
@@ -1218,8 +1221,8 @@ const requestNodeMethod = (() => {
     if (runtimeDetailKey === key) return;
     runtimeDetailKey = key;
     details.open = true;
-    const labels = {running: '运行中', completed: '已完成', interrupted: '已中断', failed: '失败',
-      queued: '任务排队中', cancelling: '正在取消', done: '已完成', cancelled: '已取消'};
+    const labels = {running: tr('运行中'), completed: tr('已完成'), interrupted: tr('已中断'), failed: tr('失败'),
+      queued: tr('任务排队中'), cancelling: tr('正在取消'), done: tr('已完成'), cancelled: tr('已取消')};
     field('stage-runtime-status').textContent = `${run.id} · ${labels[run.job_state || run.state]}`;
     const output = field('stage-runtime-result');
     const jobGallery = field('stage-runtime-gallery');
@@ -1252,14 +1255,14 @@ const requestNodeMethod = (() => {
     if (!project || button.disabled || !hasGenericMethod(nodesById.get(node))) return;
     button.dataset.busy = 'true';
     updateButtons();
-    showMessage('正在运行节点…');
+    showMessage(tr('正在运行节点…'));
     try {
-      const args = mapping(field('stage-runtime-arguments').value, '运行参数');
+      const args = mapping(field('stage-runtime-arguments').value, tr('运行参数'));
       const character = field('stage-runtime-character');
       if (nodesById.get(node)?.definition_id === 'portrait-compose' && character.value) args.character_id = character.value;
       await requestNodeMethod(node, {...args, project_id: project});
       await refresh();
-      if (activeStage === node && openProject?.id === project) showMessage('运行已登记，可在成果区查看。');
+      if (activeStage === node && openProject?.id === project) showMessage(tr('运行已登记，可在成果区查看。'));
     } catch (error) {
       if (activeStage === node && openProject?.id === project) showMessage(error.message, true);
     } finally {
@@ -1280,8 +1283,8 @@ const requestNodeMethod = (() => {
     const restore = field('workflow-restore');
     restore.hidden = !result.previous;
     restore.dataset.revision = result.previous || '';
-    field('workflow-status').textContent = preview ? '模板已载入编辑器，保存后应用。'
-      : result.active ? `当前版本 ${result.active.slice(0, 12)}` : '当前使用内建视觉小说工作流。';
+    field('workflow-status').textContent = preview ? tr('模板已载入编辑器，保存后应用。')
+      : result.active ? tr`当前版本 ${result.active.slice(0, 12)}` : tr('当前使用内建视觉小说工作流。');
   }
 
   async function readWorkflow(template = '') {
@@ -1289,7 +1292,7 @@ const requestNodeMethod = (() => {
     const project = workflowProject;
     const form = field('workflow-form');
     form.inert = true;
-    field('workflow-status').textContent = '正在读取工作流…';
+    field('workflow-status').textContent = tr('正在读取工作流…');
     try {
       const response = await request('/api/pipeline/graph', {project_id: project, template: template || undefined});
       const result = await response.json();
@@ -1310,9 +1313,9 @@ const requestNodeMethod = (() => {
       const editor = field('workflow-graph');
       const imported = editor.dataset.templateId;
       const selection = revision ? {revision}
-        : imported ? {graph: mapping(editor.value, '工作流图'), source_template: imported}
+        : imported ? {graph: mapping(editor.value, tr('工作流图')), source_template: imported}
           : workflowPreview && editor.value === editor.dataset.preview ? {template: workflowPreview}
-            : {graph: mapping(editor.value, '工作流图')};
+            : {graph: mapping(editor.value, tr('工作流图'))};
       const result = await (await request('/api/pipeline/graph-save', {project_id: workflowProject,
         base: workflowVersion, ...selection})).json();
       updateWorkflowDialog(result);
@@ -1332,27 +1335,27 @@ const requestNodeMethod = (() => {
     const rows = field('workflow-usage-rows');
     dialog.showModal();
     rows.replaceChildren();
-    summary.textContent = '正在读取运行用量…';
+    summary.textContent = tr('正在读取运行用量…');
     try {
       const response = await request('/api/pipeline/usage', {project_id: project});
       const result = await response.json();
       if (project !== openProject?.id || !dialog.open) return;
       const totals = result.totals;
       summary.textContent = result.rows.length
-        ? `最近 ${result.rows.length} 次运行，${totals.provider_calls} 次服务商调用，复用 ${totals.cached_batches} 批`
-        : '这个项目还没有可追溯的运行用量。';
+        ? tr`最近 ${result.rows.length} 次运行，${totals.provider_calls} 次服务商调用，复用 ${totals.cached_batches} 批`
+        : tr('这个项目还没有可追溯的运行用量。');
       for (const item of result.rows) {
         const row = rows.insertRow();
         const identity = row.insertCell();
         identity.append(stageLink(item.node), element('small', item.id));
-        row.insertCell().textContent = `${item.provider_calls} · 重试 ${item.retries} · 复用 ${item.cached_batches}`;
+        row.insertCell().textContent = tr`${item.provider_calls} · 重试 ${item.retries} · 复用 ${item.cached_batches}`;
         const counted = item.reported_tokens;
         const reported = counted.total_tokens ?? ((counted.input_tokens ?? counted.prompt_tokens ?? 0)
           + (counted.output_tokens ?? counted.completion_tokens ?? 0));
-        row.insertCell().textContent = `实报 ${reported} · 估算输入 ${item.estimated_input_tokens} · 未知 ${item.unknown_usage_calls}`;
+        row.insertCell().textContent = tr`实报 ${reported} · 估算输入 ${item.estimated_input_tokens} · 未知 ${item.unknown_usage_calls}`;
         const audioSeconds = (item.audio_requested_seconds || item.audio_imported_seconds)
-          ? ` · 音频生成 ${item.audio_requested_seconds} 秒、导入 ${item.audio_imported_seconds} 秒` : '';
-        row.insertCell().textContent = `图像 ${item.images_written}/${item.images_requested} · 配音 ${item.speech_characters} 字符${audioSeconds}`;
+          ? tr` · 音频生成 ${item.audio_requested_seconds} 秒、导入 ${item.audio_imported_seconds} 秒` : '';
+        row.insertCell().textContent = tr`图像 ${item.images_written}/${item.images_requested} · 配音 ${item.speech_characters} 字符${audioSeconds}`;
         row.insertCell().textContent = String(new Set(item.approved.map((ref) => `${ref.kind}/${ref.id}`)).size);
       }
     } catch (error) { summary.textContent = error.message; }
@@ -1376,17 +1379,17 @@ const requestNodeMethod = (() => {
     const slot = field('stage-updated-output');
     slot.replaceChildren();
     if (live?.reference?.kind === 'export') {
-      const link = element('a', '下载当前 Ren’Py ZIP');
+      const link = element('a', tr('下载当前 Ren’Py ZIP'));
       link.href = `/api/exports/${encodeURIComponent(live.reference.id)}/prisma-renpy.zip`;
       link.download = 'prisma-renpy.zip';
       slot.append(link);
     }
     if (definition?.id === 'prompt' && field('image-prompt').value.trim()) {
-      slot.append(element('p', '通过后可把提示词传给下游图像生成。', 'hint'));
+      slot.append(element('p', tr('通过后可把提示词传给下游图像生成。'), 'hint'));
     }
     if (definition?.required_output === 'image' && !live?.reference && !live?.references?.length
         && head(definition.id)?.status !== 'released') {
-      slot.append(element('p', '选用一张实际图片后即可通过。', 'hint'));
+      slot.append(element('p', tr('选用一张实际图片后即可通过。'), 'hint'));
     }
     const preview = field('stage-live-preview');
     const ref = pickedResource() || live?.reference || live?.references?.[0] || head(selected())?.references.find(({kind}) =>
@@ -1415,7 +1418,7 @@ const requestNodeMethod = (() => {
     if (!activeStage) return;
     renderNodeStatus(field('stage-node-state'), node);
     if (!state || !definition) {
-      stageView.dataset.workspaceView = state ? '未找到该节点' : '节点工作台';
+      stageView.dataset.workspaceView = state ? tr('未找到该节点') : tr('节点工作台');
       updateWorkspaceTitle(stageView);
       field('flow-detail-state').textContent = '';
       return;
@@ -1425,8 +1428,8 @@ const requestNodeMethod = (() => {
     stageView.dataset.workspaceView = stageTitle(node);
     updateWorkspaceTitle(stageView);
     const item = head(node);
-    field('flow-detail-input').textContent = definition.input;
-    field('flow-detail-output').textContent = definition.output;
+    field('flow-detail-input').textContent = localizePrisma(definition.input);
+    field('flow-detail-output').textContent = localizePrisma(definition.output);
     renderInputs(node);
     if (newTools) {
       if (node === 'scenario') refreshProjectLlmStatus();
@@ -1464,7 +1467,7 @@ const requestNodeMethod = (() => {
     }
     const loading = field('stage-load-status');
     loading.hidden = Boolean(state);
-    loading.textContent = '正在读取项目节点…';
+    loading.textContent = tr('正在读取项目节点…');
     try {
       const response = await request('/api/pipeline/state', {project_id: scope});
       const result = await response.json();
@@ -1472,7 +1475,7 @@ const requestNodeMethod = (() => {
       state = result;
       mountRoadmap();
       if (!nodesById.has(selected()) && !activeStage) selectedNode = startNode;
-      if (activeStage && !nodesById.has(activeStage)) throw new Error('该节点已不在当前路线图中。');
+      if (activeStage && !nodesById.has(activeStage)) throw new Error(tr('该节点已不在当前路线图中。'));
       catalogKey = '';
       loading.hidden = true;
       render();
@@ -1483,7 +1486,7 @@ const requestNodeMethod = (() => {
     } catch (error) {
       if (sequence !== requestNumber) return;
       loading.hidden = false;
-      loading.textContent = `无法读取项目节点：${error.message}`;
+      loading.textContent = tr`无法读取项目节点：${error.message}`;
     }
   }
 
@@ -1501,7 +1504,7 @@ const requestNodeMethod = (() => {
     }
     busy = true;
     updateButtons();
-    showMessage(decision === 'pass' ? '正在传递节点结果…' : '正在重新开始本节点…');
+    showMessage(decision === 'pass' ? tr('正在传递节点结果…') : tr('正在重新开始本节点…'));
     try {
       if (payload.capture_project || (decision === 'pass' && node === 'scenario' && !pickedResource()
           && currentOutput(node)?.reference)) await flushProjectWrite();
@@ -1520,11 +1523,11 @@ const requestNodeMethod = (() => {
       if (activeStage !== node) return updateMap();
       render();
       if (decision === 'pass') {
-        showMessage('已通过。');
+        showMessage(tr('已通过。'));
       } else {
         const retry = field(nodesById.get(node).retry_control);
         if (retry && tools.contains(retry) && !retry.disabled) {
-          showMessage('正在用本页参数重新运行。');
+          showMessage(tr('正在用本页参数重新运行。'));
           retry.dataset.stageRetry = 'true';
           retry.click();
           delete retry.dataset.stageRetry;
@@ -1533,10 +1536,10 @@ const requestNodeMethod = (() => {
           updateButtons();
           runtimeForm.requestSubmit();
         } else if (readySnapshot(node)) {
-          reportNodeOutput(node, {captureProject: true, label: '当前项目版本', fingerprint: editorFingerprint()});
-          showMessage('当前项目内容已载入本节点。');
+          reportNodeOutput(node, {captureProject: true, label: tr('当前项目版本'), fingerprint: editorFingerprint()});
+          showMessage(tr('当前项目内容已载入本节点。'));
         } else {
-          showMessage('调整本节点设置或成果后即可继续。');
+          showMessage(tr('调整本节点设置或成果后即可继续。'));
           (tools.querySelector('textarea') || tools.querySelector('select, input:not([type=hidden], [type=file])')
             || field('stage-content')).focus({preventScroll: true});
         }
@@ -1553,6 +1556,15 @@ const requestNodeMethod = (() => {
     draft().content = event.target.value;
     updateButtons();
     updateNodeStatuses();
+  });
+  document.addEventListener('prisma-language-change', (event) => {
+    if (!openProject) return;
+    const prefix = `${openProject.id}/`;
+    const hasDraft = [...drafts].some(([key, value]) => key.startsWith(prefix)
+      && value.content !== (head(key.slice(prefix.length))?.content || ''));
+    if (hasDraft && !confirm(tr('有尚未提交的节点成果说明。切换界面语言会丢弃这些编辑，继续吗？'))) {
+      event.preventDefault();
+    }
   });
   field('stage-resource').addEventListener('change', () => { updateButtons(); updateNodeStatuses(); renderOutputs(); });
   field('stage-resource-query').addEventListener('input', () => {
@@ -1629,11 +1641,11 @@ const requestNodeMethod = (() => {
     activeStage = detail;
     selectedNode = detail;
     if (state && !nodesById.has(detail)) {
-      stageView.dataset.workspaceView = '未找到该节点';
+      stageView.dataset.workspaceView = tr('未找到该节点');
       updateWorkspaceTitle(stageView);
       field('stage-controls').hidden = true;
       field('stage-load-status').hidden = false;
-      field('stage-load-status').textContent = '该节点已不在当前路线图中。';
+      field('stage-load-status').textContent = tr('该节点已不在当前路线图中。');
       return;
     }
     if (changed) {
@@ -1665,7 +1677,7 @@ const requestNodeMethod = (() => {
     approvedItems = [];
     approvedView.removeAttribute('data-detail');
     approvedQuery.value = '';
-    approvedFilter.replaceChildren(new Option('全部节点', ''));
+    approvedFilter.replaceChildren(new Option(tr('全部节点'), ''));
     approvedList.replaceChildren();
     field('approved-refresh').disabled = false;
     approvedStatus.textContent = '';

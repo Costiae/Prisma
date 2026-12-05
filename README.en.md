@@ -1,0 +1,49 @@
+# Prisma · Visual Novel Production Pipeline
+
+[简体中文](README.md) · **English**
+
+Prisma turns prose, scripts, and media into playable Ren’Py projects. Start with a text-only build, then create or import backgrounds, sprites, CGs, voices, music, and sound effects. Work through the project roadmap one node at a time and approve the results to pass them downstream.
+
+## Quick start
+
+Run this command from the repository root. The WebUI, CLI, and MCP server require Python 3.11 or later. The base workflow uses the standard library.
+
+```sh
+python webui.py
+```
+
+1. Open the [Project Library](http://127.0.0.1:8765/#project-manager) and create a project. Import a UTF-8 text or Markdown file at the Source Text node and approve it.
+2. Open the Scenario node on the roadmap, generate or import a draft, and review the speakers. Stable line IDs keep staging cues attached to their lines when you reorder the draft.
+3. Generate or import media at the relevant nodes. Edit staging, story choices, and jumps in the Script IDE. Approve a script version and export a Ren’Py ZIP. Extract it and open the project in a separately installed Ren’Py SDK.
+
+Open **Appearance** in the top-right corner to select Browser default, Simplified Chinese, or English. The browser remembers your selection. If the port is taken, use `python webui.py --port 8766`.
+
+## Production tools
+
+- **Workflows** — Open **Project Workflow** to edit nodes, connect named ports, group nodes, and exchange templates. Open **Run Usage** to inspect model calls and media output.
+- **Text and images** — Configure online models in **Model Providers**. In **Project Settings**, choose separate defaults for text, image generation, and training. Scenario can use local parsing rules, the project LLM, or a task override.
+- **Local generation and training** — Enable the relevant plugins in **Plugin Manager**. Connect an existing ComfyUI server or use the local image toolkit to install models and tools, save datasets, and train or import LoRAs. Online APIs are available independently.
+- **History and reruns** — Restore previous project versions and trace runs back to input versions, parameters, and outputs. The WebUI and MCP share one workspace and backend.
+
+## CLI and MCP
+
+```sh
+python prisma.py draft path/to/novel.txt build/scenario.json
+# Review the Scenario in the WebUI before building
+python prisma.py build build/scenario.json build/novel
+```
+
+Use `--cues cues.json` to include staging and media, and `--font path/to/font.ttf` to supply a font that covers the script. Choose a new output folder for the build. The command can build a text-only project by itself.
+
+With the WebUI running, connect your MCP client to `http://127.0.0.1:8765/mcp` or configure it to launch `python mcp_stdio.py` as its stdio bridge. Both transports support projects, Scenario, prompts, model setup, datasets, training, generation, review, and export. See the [setup and reproducible workflow guide](docs/reproducible-workflow.md).
+
+## Documentation
+
+The detailed guides are currently in Simplified Chinese.
+
+- [Scenario, staging JSON, and CLI reference](docs/scenario-and-cli.md)
+- [Workflows, resources, and delivery](docs/resource-library.md)
+- [Local images and LoRA](docs/local-image-plugin.md) · [ComfyUI](docs/comfyui-local-image.md) · [LoRA transfer](docs/lora-transfer.md)
+- [Storage standard](docs/storage-standard.md) · [Development roadmap](docs/development-roadmap.md)
+
+`Reference/` and `build/` hold local reference files and working data. A clean clone starts without preinstalled models or previous artifacts.

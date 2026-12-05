@@ -91,7 +91,7 @@
     svg.classList.add('workshop-edges');
     svg.setAttribute('aria-hidden', 'true');
     canvas.replaceChildren(svg);
-    if (!draft.instances.length) canvas.append(element('p', '从节点类型添加第一个节点。', 'workshop-empty'));
+    if (!draft.instances.length) canvas.append(element('p', tr('从节点类型添加第一个节点。'), 'workshop-empty'));
     for (const node of draft.instances) {
       const card = element('section', '', 'workshop-node');
       const ports = signature(node);
@@ -100,12 +100,13 @@
       card.toggleAttribute('data-selected', chosen.has(node.id));
       card.style.left = `${pos.x}px`;
       card.style.top = `${pos.y}px`;
-      const heading = element('button', node.title || catalog.get(node.type)?.title || node.id, 'workshop-node-title');
+      const heading = element('button', workflowNodeTitle(node.id, node.title || catalog.get(node.type)?.title), 'workshop-node-title');
+      heading.title = heading.textContent;
       heading.type = 'button';
       heading.setAttribute('aria-pressed', String(chosen.has(node.id)));
       heading.onclick = (event) => { if (event.detail === 0) select(node.id, event.shiftKey); };
       heading.onpointerdown = (event) => startMove(event, node.id);
-      const status = element('small', ports.available ? node.id : '需要插件或节点类型版本');
+      const status = element('small', ports.available ? node.id : tr('需要插件或节点类型版本'));
       const columns = element('div', '', 'workshop-ports');
       const left = element('div'), right = element('div');
       for (const {id, type} of ports.inputs) left.append(portButton(node.id, id, type, 'input'));
@@ -115,7 +116,7 @@
       canvas.append(card);
     }
     input('root').hidden = !scope;
-    input('root').textContent = scope ? `返回父图 · ${graph.groups[scope].title}` : '返回父图';
+    input('root').textContent = scope ? tr`返回父图 · ${localizePrisma(graph.groups[scope].title)}` : tr('返回父图');
     drawWires();
     drawInspector();
   }
@@ -124,7 +125,7 @@
     const button = element('button', port, 'workshop-port');
     button.type = 'button';
     button.dataset.direction = direction;
-    button.title = `${direction === 'input' ? '输入' : '输出'} ${port}${type ? ` · ${type}` : ''}`;
+    button.title = `${direction === 'input' ? tr('输入') : tr('输出')} ${port}${type ? ` · ${type}` : ''}`;
     if (direction === 'output') {
       button.setAttribute('aria-pressed', String(wire?.node === node && wire?.port === port));
       button.onclick = () => {
@@ -132,11 +133,11 @@
         render();
       };
     } else button.onclick = () => {
-      if (!wire) return notice('先选择来源输出口。');
-      if (wire.node === node || (type && wire.type && type !== wire.type)) return notice('节点不能直接连到自身，且端口类型须兼容。', true);
+      if (!wire) return notice(tr('先选择来源输出口。'));
+      if (wire.node === node || (type && wire.type && type !== wire.type)) return notice(tr('节点不能直接连到自身，且端口类型须兼容。'), true);
       const edge = {source: wire.node, output: wire.port, target: node, input: port, feedback: false};
       const draft = current();
-      if (draft.connections.some((item) => sameWire(item, edge))) return notice('这两个端口已经连线。');
+      if (draft.connections.some((item) => sameWire(item, edge))) return notice(tr('这两个端口已经连线。'));
       draft.connections.push(edge);
       wire = null;
       update();
@@ -173,10 +174,10 @@
         const loop = element('input');
         loop.type = 'checkbox';
         loop.checked = Boolean(edge.feedback);
-        const loopLabel = element('label', '回流');
+        const loopLabel = element('label', tr('回流'));
         loopLabel.prepend(loop);
         loop.onchange = () => { edge.feedback = loop.checked; update(); };
-        const remove = element('button', '断开');
+        const remove = element('button', tr('断开'));
         remove.type = 'button';
         remove.onclick = () => { draft.connections = draft.connections.filter((item) => item !== edge); update(); };
         row.append(label, loopLabel, remove);
@@ -293,18 +294,20 @@
     const apply = field('workflow-form').querySelector('button[type=submit]');
     apply.disabled = true;
     try {
-      const draft = mapping(editor.value, '工作流图');
+      const draft = mapping(editor.value, tr('工作流图'));
       const result = await call('workshop', {...projectData(), graph: draft});
       if (sequence !== serial) return;
       catalog = new Map(result.types.map((item) => [item.type, item]));
       graph = result.graph;
       const select = input('types');
       const previous = select.value;
-      const types = [...catalog.values()].map((item) => new Option(item.title, item.type));
-      if (!scope) for (const [key, group] of Object.entries(graph.groups || {})) types.push(new Option(group.title, `group:${key}`));
+      const types = [...catalog.values()].map((item) => new Option(localizePrisma(item.title), item.type));
+      if (!scope) for (const [key, group] of Object.entries(graph.groups || {})) {
+        types.push(new Option(localizePrisma(group.title), `group:${key}`));
+      }
       select.replaceChildren(...types);
       if (types.some((item) => item.value === previous)) select.value = previous;
-      const missing = result.missing.length ? `需要插件或类型版本：${result.missing.join('、')}` : '';
+      const missing = result.missing.length ? tr`需要插件或类型版本：${result.missing.join('、')}` : '';
       notice(missing);
       render();
       apply.disabled = false;
@@ -391,14 +394,14 @@
     const node = current().instances.find((item) => chosen.has(item.id));
     if (!node) return;
     try {
-      node.parameters = mapping(event.target.value, '默认参数');
+      node.parameters = mapping(event.target.value, tr('默认参数'));
       update();
     } catch (error) { notice(error.message, true); }
   };
 
   async function templates(id) {
     const result = await call('templates', {});
-    input('templates').replaceChildren(new Option('选择模板', ''), ...result.items.map(({id, name}) => new Option(name, id)));
+    input('templates').replaceChildren(new Option(tr('选择模板'), ''), ...result.items.map(({id, name}) => new Option(name, id)));
     if (id) input('templates').value = id;
   }
   async function restoreTemplate(id) {
@@ -412,10 +415,10 @@
   input('template-load').onclick = () => restoreTemplate(input('templates').value).catch((error) => notice(error.message, true));
   input('template-save').onclick = async () => {
     try {
-      const result = await call('template-save', {...projectData(), graph: mapping(editor.value, '工作流图'),
+      const result = await call('template-save', {...projectData(), graph: mapping(editor.value, tr('工作流图')),
         name: input('template-name').value});
       await templates(result.id);
-      notice(`已保存模板版本 ${result.id.slice(0, 12)}。`);
+      notice(tr`已保存模板版本 ${result.id.slice(0, 12)}。`);
     } catch (error) { notice(error.message, true); }
   };
   input('template-export').onclick = async () => {
@@ -435,8 +438,8 @@
     event.target.value = '';
     if (!file) return;
     try {
-      if (file.size > 4 * 1024 * 1024) throw new Error('模板文件不可超过 4 MiB。');
-      const result = await call('template-import', {template: mapping(await file.text(), '模板')});
+      if (file.size > 4 * 1024 * 1024) throw new Error(tr('模板文件不可超过 4 MiB。'));
+      const result = await call('template-import', {template: mapping(await file.text(), tr('模板'))});
       await templates(result.id);
       await restoreTemplate(result.id);
     } catch (error) { notice(error.message, true); }

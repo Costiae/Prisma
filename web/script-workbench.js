@@ -2,8 +2,8 @@
   const get = (key) => field(`script-${key}`);
   const value = (key) => get(key).value;
   const actions = {
-    background: '切换背景', show: '显示立绘', hide: '隐藏立绘', music: '播放音乐', stop: '停止音乐',
-    sound: '播放音效', voice: '插入配音',
+    background: tr('切换背景'), show: tr('显示立绘'), hide: tr('隐藏立绘'), music: tr('播放音乐'), stop: tr('停止音乐'),
+    sound: tr('播放音效'), voice: tr('插入配音'),
   };
   let preview = null;
   let point = null;
@@ -51,7 +51,7 @@
     get('asset-row').hidden = !hasAsset;
     get('loop-row').hidden = kind !== 'music';
     const names = [...uploads.keys()].filter((name) => (image ? imageExtensions : audioExtensions).test(name));
-    get('asset').replaceChildren(new Option('选择素材', ''), ...names.map((name) => new Option(name, name)));
+    get('asset').replaceChildren(new Option(tr('选择素材'), ''), ...names.map((name) => new Option(name, name)));
     if (names.includes(preferred)) get('asset').value = preferred;
     const current = renderedInput === JSON.stringify(input());
     get('insert').disabled = running || !point || !current;
@@ -65,7 +65,7 @@
     const [kind, value] = Object.entries(cue)[0];
     if (kind === 'music' && value === null) return actions.stop;
     if (kind === 'music' && typeof value === 'object') {
-      return `${actions.music} · ${value.file} · ${value.loop ? '循环' : '只播放一次'}`;
+      return `${actions.music} · ${value.file} · ${value.loop ? tr('循环') : tr('只播放一次')}`;
     }
     return `${actions[kind]} · ${kind === 'show' ? `${value.actor} / ${value.file}` : value}`;
   }
@@ -75,8 +75,8 @@
     get('point').value = point ? String(index) : '';
     get('location').textContent = point
       ? `${point.scene}/${point.index}　${point.speaker ? `${point.speaker}：` : ''}${point.text}`
-      : '尚未选择台词';
-    get('replace').replaceChildren(new Option('新增动作', ''),
+      : tr('尚未选择台词');
+    get('replace').replaceChildren(new Option(tr('新增动作'), ''),
       ...(point?.cues || []).map((cue, position) => new Option(describe(cue), String(position))));
     get('actor').value = point?.speaker || '';
     get('loop').value = '';
@@ -104,7 +104,7 @@
         row = text('button', '', 'script-line script-marker');
         row.type = 'button';
         row.dataset.point = position;
-        row.setAttribute('aria-label', `选择 ${anchor.scene}/${anchor.index}`);
+        row.setAttribute('aria-label', tr`选择 ${anchor.scene}/${anchor.index}`);
         row.onclick = () => selectPoint(position);
       } else {
         row = text('div', '', 'script-line');
@@ -116,18 +116,18 @@
     get('point').replaceChildren(...result.points.map((point, index) =>
       new Option(`${point.scene}/${point.index} · ${point.text.slice(0, 36)}`, index)));
     selectPoint(selected, true);
-    status(`${result.points.length} 条文本 · ${result.points.filter((point) => point.cues.length).length} 条有演出 · ${Object.keys(result.used_assets).length} 个已引用素材`);
+    status(tr`${result.points.length} 条文本 · ${result.points.filter((point) => point.cues.length).length} 条有演出 · ${Object.keys(result.used_assets).length} 个已引用素材`);
   }
 
   async function refresh(lineId) {
-    if (!scenarioData()) return status('请先生成或导入 Scenario。', true);
+    if (!scenarioData()) return status(tr('请先生成或导入 Scenario。'), true);
     if (running) return;
     if (lineId && renderedInput === JSON.stringify(input())) {
       const index = preview?.points.findIndex((item) => item.id === lineId);
       if (index >= 0) return selectPoint(index, true);
     }
     running = true;
-    status('正在生成脚本预览…');
+    status(tr('正在生成脚本预览…'));
     updateForm();
     const submitted = input();
     try {
@@ -175,8 +175,8 @@
     const kind = value('action');
     const file = value('asset');
     const actor = value('actor').trim();
-    if (!get('asset-row').hidden && !file) return status('请选择素材。', true);
-    if (!get('actor-row').hidden && !actor) return status('请填写角色名。', true);
+    if (!get('asset-row').hidden && !file) return status(tr('请选择素材。'), true);
+    if (!get('actor-row').hidden && !actor) return status(tr('请填写角色名。'), true);
     const playback = value('loop');
     const cue = kind === 'show' ? {show: {actor, file}} : kind === 'hide' ? {hide: actor}
       : kind === 'stop' ? {music: null} : kind === 'music' && playback
@@ -201,7 +201,7 @@
 
   function invalidate() {
     if (preview && renderedInput !== JSON.stringify(input())) {
-      status('编辑内容已变化，请重新预览。');
+      status(tr('编辑内容已变化，请重新预览。'));
     }
     updateForm();
   }
@@ -213,9 +213,9 @@
     preview = point = null;
     get('code').replaceChildren();
     get('point').replaceChildren();
-    get('replace').replaceChildren(new Option('新增动作', ''));
-    get('location').textContent = '尚未选择台词';
-    status('生成预览后，可在代码里点选台词并插入素材。');
+    get('replace').replaceChildren(new Option(tr('新增动作'), ''));
+    get('location').textContent = tr('尚未选择台词');
+    status(tr('生成预览后，可在代码里点选台词并插入素材。'));
     updateForm();
   });
   updateForm();

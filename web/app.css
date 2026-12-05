@@ -184,6 +184,9 @@ dialog::backdrop { background: var(--scrim); }
 }
 .appearance-header { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 16px; }
 .appearance-header h2 { margin: 0; font-size: 20px; font-weight: 650; }
+.appearance-language { margin-bottom: 20px; }
+.appearance-language > label { display: block; margin-bottom: 8px; font-size: 14px; font-weight: 600; }
+.appearance-language .hint { margin: 8px 0 0; }
 .appearance-dialog fieldset { min-width: 0; margin: 0; padding: 0; border: 0; }
 .appearance-dialog fieldset + fieldset { margin-top: 20px; }
 .appearance-dialog legend { margin-bottom: 8px; padding: 0; font-size: 14px; font-weight: 600; }
@@ -487,6 +490,10 @@ button.project-card-open:hover:not(:disabled) { border-color: transparent; backg
 .graph-node { position: absolute; z-index: 1; min-height: 0; align-content: center; padding: 6px 9px; }
 .graph-node .node-title { display: grid; justify-items: start; gap: 4px; font-size: 11px; }
 .graph-node .node-title > span:first-child { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+html[lang="en"] .graph-node .node-title > span:first-child {
+  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2;
+  white-space: normal; overflow-wrap: anywhere;
+}
 .graph-node[aria-pressed="true"] { outline: 2px solid var(--accent); outline-offset: 1px; }
 .flow-graph.has-neighborhood .graph-node:not([data-neighbor]) { opacity: .65; }
 .flow-graph.has-neighborhood .pipeline-edge:not(.is-neighbor) { opacity: .16; }

@@ -1,7 +1,5 @@
-function layoutRoadmap({nodes, edges}) {
+function layoutRoadmap({nodes, edges}, {nodeWidth = 152, nodeHeight = 60} = {}) {
   if (!nodes.length) return {width: 0, height: 0, boxes: new Map(), paths: []};
-  const nodeWidth = 152;
-  const nodeHeight = 60;
   const rowGap = 20;
   const separation = nodeHeight + rowGap;
   const margin = 18;

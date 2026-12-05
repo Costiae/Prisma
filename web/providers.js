@@ -1,5 +1,5 @@
-const providerKinds = {text: '文本', image: '图像', audio: '音频／语音'};
-const providerFormats = {openai: 'OpenAI 兼容', anthropic: 'Anthropic 兼容'};
+const providerKinds = {text: tr('文本'), image: tr('图像'), audio: tr('音频／语音')};
+const providerFormats = {openai: tr('OpenAI 兼容'), anthropic: tr('Anthropic 兼容')};
 let providerCatalog = {providers: [], defaults: {}};
 let providerCatalogRequest = 0;
 const providerChecks = new Map();
@@ -30,7 +30,7 @@ function defaultModelLabel(kind) {
   const ref = providerCatalog.defaults[kind];
   const provider = providerCatalog.providers.find((item) => item.id === ref?.provider_id);
   const model = provider?.models.find((item) => item.id === ref.model);
-  return model ? `工作区默认 · ${provider.name} / ${model.name}` : '工作区默认 · 未设置';
+  return model ? tr`工作区默认 · ${provider.name} / ${model.name}` : tr('工作区默认 · 未设置');
 }
 
 const nodeModelSelectors = {
@@ -50,7 +50,7 @@ function refreshNodeModelSelectors() {
     const selected = key ? sessionStorage.getItem(key) || '' : '';
     const choices = [new Option(defaultModelLabel(kind), ''), ...declaredOptions(kind, true)];
     if (selected && !choices.some((option) => option.value === selected)) {
-      choices.push(new Option(readProviderRef(selected).model + ' · 已不可用', selected));
+      choices.push(new Option(readProviderRef(selected).model + tr(' · 已不可用'), selected));
     }
     select.replaceChildren(...choices);
     select.value = selected;
@@ -90,8 +90,8 @@ function providerButton(text, handler) {
 }
 
 const capabilityLabels = {
-  reasoning: '思考', multimodal: '多模态', image_input: '图像输入', audio_input: '音频输入',
-  video_input: '视频输入', tools: '工具调用', structured_output: '结构化输出',
+  reasoning: tr('思考'), multimodal: tr('多模态'), image_input: tr('图像输入'), audio_input: tr('音频输入'),
+  video_input: tr('视频输入'), tools: tr('工具调用'), structured_output: tr('结构化输出'),
 };
 const probeOperations = ['chat/completions', 'responses', 'completions', 'images/generations', 'audio/speech',
   'embeddings', 'moderations', 'audio/transcriptions', 'rerank', 'realtime/client_secrets'];
@@ -149,7 +149,7 @@ function renderProviders() {
   if (!provider) return;
   field('api-provider-active-name').textContent = provider.name;
   field('api-provider-active-url').textContent =
-    providerFormats[provider.protocol] + ' · ' + provider.base_url + ' · ' + (provider.configured ? 'Key 已保存' : '无 Key');
+    providerFormats[provider.protocol] + ' · ' + provider.base_url + ' · ' + (provider.configured ? tr('Key 已保存') : tr('无 Key'));
   renderConnectionState();
   renderModelRows();
 }
@@ -159,7 +159,7 @@ function renderConnectionState() {
   const output = field('api-provider-connection-state');
   const status = check.test;
   output.className = 'provider-connection-state';
-  providerMessage(output, status?.message || '尚未检查模型目录接口', status?.error);
+  providerMessage(output, status?.message || tr('尚未检查模型目录接口'), status?.error);
   providerMessage(field('api-provider-fetch-state'), check.models?.message || '', check.models?.error);
   field('api-provider-fetch').disabled = providerBusy.has(selectedProviderId + ':models');
   field('api-provider-test-connection').disabled = providerBusy.has(selectedProviderId + ':test');
@@ -178,20 +178,20 @@ function renderModelRows() {
   const filtered = provider.models.filter((model) =>
     (kind === 'all' || kind === model.kind) && (model.id + ' ' + model.name).toLowerCase().includes(query));
   const total = provider.models.length;
-  field('api-model-count').textContent = total ? (total === filtered.length ? total + ' 个模型'
-    : '显示 ' + filtered.length + ' / ' + total + ' 个模型') : '尚未添加模型';
+  field('api-model-count').textContent = total ? (total === filtered.length ? total + tr(' 个模型')
+    : tr('显示 ') + filtered.length + ' / ' + total + tr(' 个模型')) : tr('尚未添加模型');
   field('api-model-filters').hidden = !total;
   if (!filtered.length) {
     host.replaceChildren(providerNode('p', 'provider-empty-models', total
-      ? '没有匹配的模型。试试其他关键词或用途。'
-      : '点击「获取模型列表」读取目录。服务商未提供目录时，使用「手动添加」。'));
+      ? tr('没有匹配的模型。试试其他关键词或用途。')
+      : tr('点击「获取模型列表」读取目录。服务商未提供目录时，使用「手动添加」。')));
     return;
   }
 
   const table = providerNode('div', 'provider-model-table');
   const tableHead = providerNode('div', 'provider-model-head');
   tableHead.setAttribute('aria-hidden', 'true');
-  for (const title of ['模型', '能力', '最近一次模型测试', '操作']) tableHead.append(providerNode('span', '', title));
+  for (const title of [tr('模型'), tr('能力'), tr('最近一次模型测试'), tr('操作')]) tableHead.append(providerNode('span', '', title));
   const rows = providerNode('ul', 'provider-model-rows');
   const pages = Math.ceil(filtered.length / modelsPerPage);
   modelPage = Math.min(modelPage, pages - 1);
@@ -200,13 +200,13 @@ function renderModelRows() {
   table.append(tableHead, rows);
   if (pages > 1) {
     const navigation = providerNode('nav', 'provider-pagination');
-    navigation.setAttribute('aria-label', '模型目录分页');
+    navigation.setAttribute('aria-label', tr('模型目录分页'));
     const pageButton = (label, direction) => providerButton(label, () => {
       modelPage += direction;
       renderModelRows();
       field('api-model-query').focus({preventScroll: true});
     });
-    const previous = pageButton('上一页', -1), next = pageButton('下一页', 1);
+    const previous = pageButton(tr('上一页'), -1), next = pageButton(tr('下一页'), 1);
     previous.disabled = modelPage === 0;
     next.disabled = modelPage + 1 === pages;
     navigation.append(previous, providerNode('span', '', (modelPage + 1) + ' / ' + pages), next);
@@ -221,8 +221,8 @@ function renderModelRow(provider, model) {
   const title = providerNode('strong', '', model.name);
   const role = providerNode('div', 'provider-model-role');
   const ref = providerCatalog.defaults[model.kind];
-  role.textContent = (providerKinds[model.kind] || '其他') +
-    (ref?.provider_id === provider.id && ref.model === model.id ? ' · 工作区默认' : '');
+  role.textContent = (providerKinds[model.kind] || tr('其他')) +
+    (ref?.provider_id === provider.id && ref.model === model.id ? tr(' · 工作区默认') : '');
   identity.append(title);
   if (model.name !== model.id) identity.append(providerNode('code', 'provider-model-id', model.id));
   identity.append(role);
@@ -232,21 +232,21 @@ function renderModelRow(provider, model) {
   for (const [name, label] of Object.entries(capabilityLabels)) {
     const value = features[name];
     if (name !== 'reasoning' && name !== 'multimodal' && value !== true) continue;
-    const status = value === true ? '支持' : value === false ? '不支持' : '未知';
+    const status = value === true ? tr('支持') : value === false ? tr('不支持') : tr('未知');
     const badge = providerNode('span', 'provider-capability', label + ' · ' + status);
     badge.dataset.support = value === true ? 'yes' : value === false ? 'no' : 'unknown';
-    badge.title = Object.hasOwn(model.capability_overrides || {}, name) ? '手动设置' : '模型目录';
+    badge.title = Object.hasOwn(model.capability_overrides || {}, name) ? tr('手动设置') : tr('模型目录');
     capabilities.append(badge);
   }
 
   const output = providerNode('div', 'provider-model-test');
   const actions = providerNode('div', 'provider-model-actions');
-  const test = providerButton('发送测试', () => runModelTest(provider, model));
+  const test = providerButton(tr('发送测试'), () => runModelTest(provider, model));
   test.className = 'provider-model-send';
-  test.title = '发送一次实际 API 请求，可能消耗额度';
-  test.setAttribute('aria-label', '发送测试 · ' + model.name);
-  const detail = providerButton('详情', () => editProviderModel(provider, model));
-  detail.setAttribute('aria-label', '模型详情 · ' + model.name);
+  test.title = tr('发送一次实际 API 请求，可能消耗额度');
+  test.setAttribute('aria-label', tr('发送测试 · ') + model.name);
+  const detail = providerButton(tr('详情'), () => editProviderModel(provider, model));
+  detail.setAttribute('aria-label', tr('模型详情 · ') + model.name);
   actions.append(test, detail);
   row.append(identity, capabilities, output, actions);
   row.dataset.modelRef = testKey(provider, model);
@@ -259,10 +259,10 @@ function renderModelTest(output, button, provider, model) {
   const running = runningModelTests.has(key);
   const result = transientModelTests.get(key) || model.last_test;
   button.disabled = running;
-  button.textContent = running ? '测试中…' : result ? '重新测试' : '发送测试';
+  button.textContent = running ? tr('测试中…') : result ? tr('重新测试') : tr('发送测试');
   output.replaceChildren();
   const state = running ? 'busy' : !result ? 'idle' : result.ok ? 'passed' : 'failed';
-  const label = {busy: '正在请求', idle: '未测试', passed: '可调用', failed: '测试失败'}[state];
+  const label = {busy: tr('正在请求'), idle: tr('未测试'), passed: tr('可调用'), failed: tr('测试失败')}[state];
   const duration = Number.isFinite(result?.duration_ms) && !running ? ' · ' + result.duration_ms + ' ms' : '';
   const title = providerNode('span', 'provider-model-state', label + duration);
   title.dataset.state = state;
@@ -272,13 +272,13 @@ function renderModelTest(output, button, provider, model) {
     return;
   }
   const details = providerNode('details', 'provider-test-result');
-  const summary = providerNode('summary', '', result.summary || '查看请求结果');
+  const summary = providerNode('summary', '', result.summary || tr('查看请求结果'));
   details.append(summary);
   const url = providerNode('code', 'provider-test-url', result.endpoint || '/' + model.probe);
-  const time = result.checked_at ? new Date(result.checked_at).toLocaleString('zh-CN', {hour12: false}) : '';
+  const time = result.checked_at ? new Date(result.checked_at).toLocaleString(prismaLocale, {hour12: false}) : '';
   const usage = result.usage || {};
-  const tokens = [usage.input_tokens !== undefined ? '输入 ' + usage.input_tokens : '',
-    usage.output_tokens !== undefined ? '输出 ' + usage.output_tokens : ''].filter(Boolean).join(' / ');
+  const tokens = [usage.input_tokens !== undefined ? tr('输入 ') + usage.input_tokens : '',
+    usage.output_tokens !== undefined ? tr('输出 ') + usage.output_tokens : ''].filter(Boolean).join(' / ');
   const facts = [result.http_status ? 'HTTP ' + result.http_status : '', time, tokens ? 'Token ' + tokens : ''].filter(Boolean);
   details.append(url, providerNode('p', '', facts.join(' · ')));
   output.append(details);
@@ -293,17 +293,17 @@ async function runModelTest(provider, model) {
       provider, currentProvider()?.models.find((item) => item.id === model.id) || model);
   };
   runningModelTests.add(key);
-  field('api-model-test-live').textContent = model.name + ' 正在发送测试请求';
+  field('api-model-test-live').textContent = model.name + tr(' 正在发送测试请求');
   refreshRow();
   try {
     const result = await (await request('/api/providers/model/test', {id: provider.id, model: model.id})).json();
     const saved = providerCatalog.providers.find((item) => item.id === provider.id)?.models.find((item) => item.id === model.id);
     if (saved) saved.last_test = result;
     transientModelTests.delete(key);
-    field('api-model-test-live').textContent = model.name + ' ' + (result.ok ? '可调用' : '测试失败') + '。' + result.summary;
+    field('api-model-test-live').textContent = model.name + ' ' + (result.ok ? tr('可调用') : tr('测试失败')) + '。' + result.summary;
   } catch (error) {
     transientModelTests.set(key, {ok: false, summary: error.message});
-    field('api-model-test-live').textContent = model.name + ' 测试失败。' + error.message;
+    field('api-model-test-live').textContent = model.name + tr(' 测试失败。') + error.message;
   } finally {
     runningModelTests.delete(key);
     refreshRow();
@@ -315,7 +315,7 @@ function renderProviderDefaults({useSaved = false} = {}) {
   for (const kind of Object.keys(providerKinds)) {
     const select = field(`api-default-${kind}`);
     const value = useSaved || form.dataset.dirty !== 'true' ? providerRefValue(providerCatalog.defaults[kind]) : select.value;
-    select.replaceChildren(new Option('未设置', ''), ...declaredOptions(kind));
+    select.replaceChildren(new Option(tr('未设置'), ''), ...declaredOptions(kind));
     select.value = [...select.options].some((option) => option.value === value) ? value : '';
   }
   form.querySelector('button').disabled = form.dataset.dirty !== 'true';
@@ -336,8 +336,8 @@ async function refreshApiProviders() {
   } catch (error) {
     if (sequence !== providerCatalogRequest) return;
     const output = field('api-provider-message');
-    providerMessage(output, `读取 Provider 失败。请确认 WebUI 已重启。 ${error.message}`, true);
-    output.append(' ', providerButton('重试', refreshApiProviders));
+    providerMessage(output, tr`读取 Provider 失败。请确认 WebUI 已重启。 ${error.message}`, true);
+    output.append(' ', providerButton(tr('重试'), refreshApiProviders));
   }
 }
 
@@ -348,16 +348,16 @@ async function checkProvider(id, action) {
   const state = providerChecks.get(id) || {};
   providerChecks.set(id, state);
   providerBusy.add(key);
-  state[action] = {message: fetchModels ? '正在获取模型…' : '正在检查模型目录接口…'};
+  state[action] = {message: fetchModels ? tr('正在获取模型…') : tr('正在检查模型目录接口…')};
   renderConnectionState();
   try {
     const result = await (await request('/api/providers/' + action, {id})).json();
     state[action] = fetchModels
-      ? {message: result.count ? '已同步 ' + result.count + ' 个模型及其 metadata。' : '目录返回 0 个模型。可手动添加。'}
-      : {message: '连接成功 · GET /models · ' + result.models + ' 个模型'};
+      ? {message: result.count ? tr('已同步 ') + result.count + tr(' 个模型及其 metadata。') : tr('目录返回 0 个模型。可手动添加。')}
+      : {message: tr('连接成功 · GET /models · ') + result.models + tr(' 个模型')};
     if (fetchModels) await refreshApiProviders();
   } catch (error) {
-    state[action] = {message: fetchModels ? error.message + ' 可手动添加模型。' : error.message, error: true};
+    state[action] = {message: fetchModels ? error.message + tr(' 可手动添加模型。') : error.message, error: true};
   } finally {
     providerBusy.delete(key);
     renderConnectionState();
@@ -366,12 +366,12 @@ async function checkProvider(id, action) {
 
 function editProvider(provider) {
   editingProvider = provider;
-  field('api-provider-title').textContent = provider ? '编辑 Provider' : '添加 Provider';
+  field('api-provider-title').textContent = provider ? tr('编辑 Provider') : tr('添加 Provider');
   field('api-provider-name').value = provider?.name || '';
   field('api-provider-protocol').value = provider?.protocol || 'openai';
   field('api-provider-url').value = provider?.base_url || '';
   field('api-provider-key').value = '';
-  field('api-provider-key').placeholder = provider?.configured ? '留空保留当前 Key' : '服务无需认证时可留空';
+  field('api-provider-key').placeholder = provider?.configured ? tr('留空保留当前 Key') : tr('服务无需认证时可留空');
   field('api-provider-clear').checked = false;
   field('api-provider-clear-row').hidden = !provider?.configured;
   field('api-provider-delete').hidden = !provider || provider.id === 'openai';
@@ -381,13 +381,13 @@ function editProvider(provider) {
 
 function editProviderModel(provider, model) {
   editingModelProvider = provider;
-  field('api-model-title').textContent = model ? '模型详情' : '手动添加模型';
+  field('api-model-title').textContent = model ? tr('模型详情') : tr('手动添加模型');
   field('api-model-provider').textContent = provider.name;
   field('api-model-id').value = model?.id || '';
   field('api-model-id').readOnly = Boolean(model);
   field('api-model-name').value = model?.name || '';
   const kind = field('api-model-kind');
-  kind.replaceChildren(...Object.entries({...providerKinds, '': '其他'})
+  kind.replaceChildren(...Object.entries({...providerKinds, '': tr('其他')})
     .filter(([value]) => provider.protocol === 'openai' || value === 'text')
     .map(([value, label]) => new Option(label, value)));
   kind.value = model?.kind ?? 'text';
@@ -398,15 +398,15 @@ function editProviderModel(provider, model) {
     select.dataset.capability = key;
     const manual = model?.capability_overrides?.[key];
     const reported = typeof manual === 'boolean' ? undefined : model?.capabilities?.[key];
-    const hint = reported === true ? '（支持）' : reported === false ? '（不支持）' : '（未确认）';
-    select.append(new Option('跟随目录' + hint, ''), new Option('支持 · 手动', 'yes'), new Option('不支持 · 手动', 'no'));
+    const hint = reported === true ? tr('（支持）') : reported === false ? tr('（不支持）') : tr('（未确认）');
+    select.append(new Option(tr('跟随目录') + hint, ''), new Option(tr('支持 · 手动'), 'yes'), new Option(tr('不支持 · 手动'), 'no'));
     select.value = typeof manual === 'boolean' ? (manual ? 'yes' : 'no') : '';
     label.append(select);
     return label;
   }));
   const probe = field('api-model-probe');
   const operations = provider.protocol === 'anthropic' ? ['messages'] : probeOperations;
-  probe.replaceChildren(new Option('自动选择测试接口', ''),
+  probe.replaceChildren(new Option(tr('自动选择测试接口'), ''),
     ...operations.map((operation) => new Option('/' + operation, operation)));
   probe.value = operations.includes(model?.probe_override) ? model.probe_override : '';
   field('api-model-test-voice').value = model?.test_voice || '';
@@ -436,7 +436,7 @@ field('api-provider-cancel').onclick = () => field('api-provider-dialog').close(
 field('api-model-cancel').onclick = () => field('api-model-dialog').close();
 field('api-provider-delete').onclick = async (event) => {
   const button = event.currentTarget, id = editingProvider?.id;
-  if (!id || !confirm('删除 ' + editingProvider.name + ' 及其模型声明？')) return;
+  if (!id || !confirm(tr('删除 ') + editingProvider.name + tr(' 及其模型声明？'))) return;
   button.disabled = true;
   try {
     await request('/api/providers/delete', {id});
@@ -492,7 +492,7 @@ field('api-model-form').onsubmit = async (event) => {
       probe: field('api-model-probe').value, test_voice: field('api-model-test-voice').value});
     transientModelTests.delete(testKey(editingModelProvider, {id: model}));
     const state = providerChecks.get(id) || {};
-    providerChecks.set(id, {...state, models: {message: model + ' 已保存。'}});
+    providerChecks.set(id, {...state, models: {message: model + tr(' 已保存。')}});
     modelPage = 0;
     field('api-model-query').value = '';
     field('api-model-filter').value = 'all';
@@ -518,7 +518,7 @@ field('api-defaults-form').onsubmit = async (event) => {
     await request('/api/providers/defaults/save', {defaults});
     delete form.dataset.dirty;
     await refreshApiProviders();
-    providerMessage(field('api-defaults-status'), '工作区默认模型已保存。');
+    providerMessage(field('api-defaults-status'), tr('工作区默认模型已保存。'));
   } catch (error) {
     providerMessage(field('api-defaults-status'), error.message, true);
     button.disabled = false;
@@ -551,7 +551,7 @@ voiceForm.onsubmit = async (event) => {
   const output = field('voice-status');
   submit.disabled = true;
   submit.dataset.busy = 'true';
-  providerMessage(output, '正在生成日语配音…');
+  providerMessage(output, tr('正在生成日语配音…'));
   try {
     const asset = await generationRequest('voice-assets', '/api/speech/generate', {project_id: project,
       model_override: readProviderRef(field('voice-node-model').value),
@@ -560,7 +560,7 @@ voiceForm.onsubmit = async (event) => {
     if (sequence !== voiceRequest || project !== openProject?.id) return;
     voicePreview.src = asset.url + '?preview=1';
     voicePreview.hidden = false;
-    providerMessage(output, '配音已登记为项目素材，可以试听并通过节点。');
+    providerMessage(output, tr('配音已登记为项目素材，可以试听并通过节点。'));
     reportNodeOutput('voice-assets', {reference: {kind: 'asset', id: asset.id}, label: asset.name});
   } catch (error) {
     if (sequence === voiceRequest) providerMessage(output, error.message, true);

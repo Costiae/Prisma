@@ -1,173 +1,47 @@
 # Prisma · 视觉小说制作管线
 
-当前版本提供本地 Web UI 和 Python 命令行。`draft` 把原始文本整理成可校对的 Scenario，`build` 把校对后的剧本和指定的演出、素材写成原生 Ren’Py `.rpy`。可以先生成纯文字工程，再在工作台制作背景、立绘和 CG，或导入已有素材。
+**简体中文** · [English](README.en.md)
 
-## 本地 Web UI
+Prisma 将小说、剧本和素材整理成可运行的 Ren’Py 工程。可以先生成纯文字版，再制作或导入背景、立绘、CG、配音、BGM 和音效。在项目路线图中逐节点制作、审核和发布，已通过的产物会流入直接下游。
 
-从仓库根目录启动。需要 Python 3.11 或以上版本，仅使用标准库。
+## 快速开始
 
-```powershell
+在仓库根目录运行。WebUI、CLI 和 MCP 服务需要 Python 3.11 或更高版本，基础流程仅使用标准库。
+
+```sh
 python webui.py
 ```
 
-打开 [本地工作台](http://127.0.0.1:8765/#projects)，在「项目库」新建或打开项目。点击路线图中的节点进入工作台。顶部用同款路线图显示可点击的直接上下游，中间可调参并查看成果，底部可重试或通过。通过后版本会自动传给所有直接下游。在「工程导出」检查缺项、选择字体并下载 Ren’Py ZIP，再解压到 SDK 中打开。
+1. 打开 [项目库](http://127.0.0.1:8765/#project-manager)，新建项目，在「原文」节点导入 UTF-8 的 TXT 或 Markdown 并通过。
+2. 从路线图打开 Scenario 节点，生成或导入稿件并校对说话人。台词有稳定 ID，重排时演出绑定随台词保留。
+3. 在各节点生成或导入素材。在脚本 IDE 编辑演出、剧情选项和跳转，通过脚本版本后导出 Ren’Py ZIP。用单独安装的 Ren’Py SDK 打开解压后的工程。
 
-「项目配置」按文本、图像和训练用途分别设置模型。文本任务默认继承项目全局 LLM；需要单独模型或提示词时，在该任务的 Override 中打开覆盖。图像生成的本地底模与在线模型、LoRA 训练底模分别配置。
+右上角打开「外观设置」，可选择跟随浏览器、简体中文或 English。浏览器会记住选择。端口冲突时可用 `python webui.py --port 8766`。
 
-当前文本、演出绑定和素材会自动写入项目历史，可以手动写入或撤回。也可以分别下载 Scenario 和演出 JSON。Scenario 的每条文本都有稳定 ID，演出绑定随 ID 移动。导入旧的编号绑定后，可以点「固定演出位置」按当前编号转换，转换前请核对位置。端口冲突时可加 `--port 8766`。WebUI 支持逐个登记不超过 45 MiB 的上传素材，较大的本机文件可用命令行构建。
+## 制作工具
 
-## 从零开始与 MCP
+- **工作流**　从「项目工作流」打开 Workshop，编辑节点、连接具名端口、封装 Group、交换模板并查看运行用量。
+- **文本与图像**　在「模型服务商」配置在线模型，在「项目设置」分别选用文本模型、图像默认值和训练底模。Scenario 可以使用本地规则解析，也可以使用项目 LLM 或任务 Override。
+- **本地生成与训练**　在「插件管理」启用所需插件，连接已有的 ComfyUI 服务，或用本地图像工具箱安装底模和工具、保存数据集、训练或导入 LoRA。在线 API 可以独立使用。
+- **版本与复跑**　项目历史可恢复。任务记录保存输入版本、参数和产物。WebUI 与 MCP 共用工作区和后端。
 
-没有模型时，可以配置在线图像 API 直接生成，也可以用本地工具箱安装底模、导入自己的参考图并训练 LoRA。WebUI 与 MCP 共用一个服务和任务目录，Scenario、素材提示词、安装、训练、出图、复跑、产物读取和 Ren’Py 导出都可通过 MCP 操作。直接连接 `http://127.0.0.1:8765/mcp`，或为 stdio 客户端配置 `mcp_stdio.py`。[从零开始、MCP 配置与可复跑示例](docs/reproducible-workflow.md)
+## CLI 与 MCP
 
-### 图像生成
-
-在项目路线图打开「图像生成」。可以粘贴提示词、载入样例，或把当前场景的几句文本带入提示词，再补充人物外观、动作和构图。生成后可预览、下载，或点「加入素材」，再到「演出」中用作背景或立绘。候选图和任务记录会留在磁盘。使用本地模型前，在「插件管理」启用「本地图像与 LoRA」。[本地插件操作与路径配置](docs/local-image-plugin.md)
-
-| 模式 | 使用方法 |
-| --- | --- |
-| 本地模型 | Windows x64 使用 Vulkan 推理和 CUDA 训练；Apple Silicon Mac 可用 MPS 训练 SD 1.x/SDXL LoRA，也可用 Apple MLX 在 512 分辨率训练 Iris-3B 或动漫专用 Anima Base LoRA，并通过 MLX 本地生成。 |
-| 在线模型 | 在「API Provider」选择 OpenAI 或 Anthropic 兼容格式，填写地址和 Key。使用 Fetch Models 获取模型及 metadata，也可手动声明模型。在页面下方保存文本、图像和音频默认模型。流程节点可继承默认模型或指定目录中的模型，并调整生成参数。 |
-
-若已有 R1/R2/R3 实验目录，可在插件配置里填写 `pilot_dir`。登记后可用「套用 R2 / R3 对照配置」按相同 Seed 比较 R2、R3 各自 200 步、0.35 权重的结果。
-
-LoRA 工具箱可自动拉取约 2.13 GB 的 Anything V3 或 6.94 GB 的 Animagine XL 4.0 Opt（动漫专用 SDXL checkpoint），以及训练用的 Python 3.10.20、PyTorch、sd-scripts 和对应的 CLIP 分词文件。Windows 使用 CUDA 12.4 与 8-bit AdamW；Apple Silicon 使用 PyTorch 2.8 MPS 与标准 AdamW。Iris-3B 与 Anima 使用独立的 Apple MLX 环境，固定 Python 3.13 和 MFlux 提交 `02b92461ec246ec44f5149b5dc3f69817a263a67`。Iris 下载约 20 GB；Anima Base 下载动漫底模、VAE 和分词器，合计约 5.7 GB。Anima Base 固定到官方仓库提交 `457fbf842cb86e96af72c65bdd13e3f1c448de84`，训练输出为 ComfyUI 兼容 LoRA。Anima 模型与衍生权重仅限非商业用途。训练任务会记录模型提交、权重校验值、依赖版本和数据集清单。首次安装需联网并预留下载和解压空间。工具箱还可以：
-
-1. 从 `Reference/Img`、R2/R3 原训练集或上传的图片选择训练素材，编辑每张图的标注并保存为独立数据集。
-2. 选择 SD 1.x、SDXL、Iris-3B Base 或 Anima Base，设置步数、保存间隔、Rank、学习率和 Seed，训练独立分支。Iris 和 Anima 使用 512 分辨率、batch size 1、梯度检查点和 2 GB MLX 缓存；步数会按数据集大小取整为完整轮次。Anima 默认 Rank 16、25 个数据轮次，并使用其全部 28 层的注意力、MLP 与 AdaLN 模块。可查看日志或取消本地任务。训练完成后，可下载预览图与 checkpoint；Apple Silicon 可直接用 MLX 生成 Anima Base 与 LoRA 对照图。
-3. 导入兼容 SD 1.x 的 `.safetensors` LoRA。大于 45 MiB 的文件可直接复制到 `build/prisma-images/loras`，再刷新环境。
-
-数据集、任务日志、出图和训练权重保存在 `--image-workspace` 指定的工作目录，默认为 `build/prisma-images/`。模型、工具链和安装包缓存可用该工作目录下的 `local-image.json` 单独配置。
-
-换设备时，可从「模型与训练」导出所选 LoRA，也可用 `lora_export.py` 一次导出多个检查点。ZIP 解压后可以直接作为图像工作目录使用，底模从目标设备的模型目录加载。 [LoRA 迁移说明](docs/lora-transfer.md)
-
-「项目」可保存和恢复原文、Scenario、演出绑定和素材版本。「资源目录」用同一个 SQLite 索引管理这些记录，以及提示词、图片、音频、字体、模型、训练任务和导出。 [资源目录与 MCP 用法](docs/resource-library.md)
-
-## 运行基础流水线
-
-构建需要 Python 3.11 或以上版本，仅使用标准库。从仓库根目录运行，先把 `path/to/novel.txt` 换成实际文件路径。中文预览可用 `--font` 指定覆盖所需字符的字体，示例使用 Windows 的微软雅黑。
-
-```powershell
-python prisma.py draft 'path/to/novel.txt' build/scenario.json
-# 在 WebUI 的「场景与台词」中校对说话人，再构建。
-python prisma.py build build/scenario.json build/novel --font C:/Windows/Fonts/msyh.ttc
+```sh
+python prisma.py draft path/to/novel.txt build/scenario.json
+# 在 WebUI 校对 Scenario，再构建
+python prisma.py build build/scenario.json build/novel
 ```
 
-`draft` 保留原文顺序，识别 `#` 章节标题，把 `---`、`◇◇◇` 和缩进的数字分节转换为 JSON 场景。整段用 `「」` 包住的文字在未指定说话人时标记为 `speaker: "？"`，须在构建前校对。`--speakers` 接收原文行号到角色名的 JSON 映射，值为 `null` 时原文引号会作为旁白保留。带卷首简介的小说可以用 `--from-heading '# 章节名'` 指定起点，说话人仍按原文行号填写。
+用 `--cues cues.json` 加入演出和素材，用 `--font path/to/font.ttf` 指定覆盖稿件文字的字体。首次构建使用新的输出目录。纯文字版可直接构建。
 
-`build` 检查说话人并生成 `game/script.rpy`。省略 `--cues` 就生成纯文字版。要挂载已有素材，可按下例创建 `cues.json`，填入实际文件路径，再用 `--cues cues.json` 构建。`1:1` 指第一章第一场，`1` 和 `4` 指该场的第一条和第四条展示文本。在下文的车站 Scenario 中，第四条是周明的第一句对白。每条列表里的动作在对应文本显示前依次执行。相对素材路径以 JSON 文件所在目录为基准，输出工程只复制用到的文件。
+启动 WebUI 后，MCP 客户端可直接连接 `http://127.0.0.1:8765/mcp`，也可把 `python mcp_stdio.py` 配置为 stdio 入口。两种入口都支持项目、Scenario、提示词、模型安装、数据集、训练、生成、审核和导出。详见[从零开始与 MCP 配置](docs/reproducible-workflow.md)。
 
-```json
-{
-  "1:1": {
-    "1": [{ "background": "assets/station.png" }],
-    "4": [
-      { "show": { "actor": "周明", "file": "assets/zhouming.png" } },
-      { "voice": "assets/zhouming-line-1.wav" }
-    ]
-  }
-}
-```
+## 文档
 
-现有动作包括 `background`、`show`、`hide`、`music`、`sound` 和 `voice`。`music: null` 停止音乐，每句有署名的对白最多挂一条 `voice`。换场只推进剧情顺序，画面和音乐延续到相应的演出指令。每条文本都有稳定 ID。演出 JSON 可用 `{"by_line_id":{"line-1":[{"voice":"assets/zhouming-line-1.wav"}]}}` 引用稿件中的 `line-1`。旧的编号绑定可在 WebUI 固定到 ID。重复运行时请为 `draft` 选用新的输出文件，为 `build` 选用新的输出目录。
+- [Scenario、演出 JSON 与 CLI 参考](docs/scenario-and-cli.md)
+- [工作流、资源库与项目交付](docs/resource-library.md)
+- [本地图像与 LoRA](docs/local-image-plugin.md) · [ComfyUI](docs/comfyui-local-image.md) · [LoRA 迁移](docs/lora-transfer.md)
+- [数据存储规范](docs/storage-standard.md) · [开发路线图](docs/development-roadmap.md)
 
-预览需要单独安装 Ren’Py SDK。在 Launcher 里将项目目录设为 `build` 的绝对路径，选择生成的 `novel` 工程。Windows 也可从 SDK 目录运行语法检查，将下例的路径替换为实际工程目录。
-
-```powershell
-.\lib\py3-windows-x86_64\python.exe renpy.py 'C:\path\to\Prisma\build\novel' lint --error-code
-```
-
-目前已用车站样例、Bukiyou 小说片段和《转生了的大圣女》的序章验证 Scenario 和 `.rpy` 生成。Bukiyou 片段也验证了素材挂载。Ren’Py 的 lint 和实际播放仍待验证。
-
-## Scenario 格式
-
-Scenario v1 是一个 JSON 对象。章节、场景和文本的排列顺序由各自的数组决定。`speaker: null` 表示旁白，`viewpoint`（叙述视角）和 `direction`（动作或语气）是可选的编辑信息。`source` 保存可选的原文或旧版剧本行号，`kind` 分别为 `raw` 和 `legacy`。在 WebUI 可按章节、场景和台词编辑和重排，演出绑定随文本 ID 保留。
-
-```json
-{
-  "version": 1,
-  "chapters": [{
-    "id": "1",
-    "title": "第一章　末班车",
-    "scenes": [{
-      "id": "1:1",
-      "lines": [
-        {"id": "line-1", "speaker": null, "text": "雨敲着玻璃。", "source": {"kind": "raw", "line": 3}},
-        {"id": "line-2", "speaker": "林岚", "text": "你还知道回来。", "direction": "压着火"}
-      ]
-    }]
-  }]
-}
-```
-
-旧版 Markdown 可以直接导入 WebUI 或传给构建命令。Prisma 会保留已有的台词 ID，随后可下载 JSON 或把它保存在项目新版本里。
-
-## 本地参考
-
-`Reference/` 存放本地参考游戏、小说和素材。`examples/` 可放待试跑的本机 TXT 原文。这两处本机数据由 Git 忽略。
-
-Bukiyou 的第一话可以对照小说与 Ren’Py 脚本。罗伊先说话，稍后才显示立绘，这段已用于验证配音和立绘可以挂在不同位置。游戏还用 `layeredimage` 将小春的底图与同画布的脸部差分叠加，可作为后续立绘差分的参考。
-
-## 开发路线图
-
-路线图的「项目工作流」打开 Workshop。可创建和复制实例、按具名端口接线、框选封装 Group，并保存或交换模板版本。内建的「立绘 Group」模板包含在线及 ComfyUI 两组，每组独立合成提示词、生成候选和审核立绘。原有视觉小说模板仍可继续使用。[工作流与模板](docs/resource-library.md#项目工作流) · [ComfyUI 连接器](docs/comfyui-local-image.md)
-
-「运行用量」会列出模型调用、缓存复用和媒体数量。章节梗概可从已通过的 Scenario 提取台词依据并登记校订。演出绑定可为 BGM 指定循环或单次播放。使用 `python -m unittest discover -s tests -v` 在空工作区验证工作流隔离、模板交换、Scenario 增量重算及纯文字和含素材的 Ren’Py ZIP。[演出与导出](docs/resource-library.md#演出绑定与导出验收)
-
-### 2026-12-01 开发基线
-
-| 范围 | 已有能力 | 下一步要解决的问题 |
-| --- | --- | --- |
-| 节点与拓扑 | `MetaNode` 描述操作、具名返回值、输入口、面板和步骤。注册表从内建及启用的插件清单构图，支持可替换来源和回流。 | 同一个节点 ID 同时标识定义、图中位置和历史。连线按来源节点与目标节点归并，仍需精确到来源的具名输出口。[节点定义与注册](pipeline_nodes.py) |
-| 执行与审核 | 服务端检查输入齐备和版本变化，记录任务、审核与通过版本。总览和节点工作台已有上下游简图、输入选择、日志和成果。 | 执行分派仍在 `PrismaMCP` 中，含按图像模式、节点 ID 处理的分支。前端也有针对特定节点的取值与展示逻辑。[执行入口](prisma_mcp.py) · [运行状态](pipeline_workflow.py) · [工作台](web/pipeline.js) |
-| 项目与数据 | 项目版本、资源归属、任务、产物和 Approved 资产可追溯，SQLite 供查询。存储规范区分权威清单、文件本体、索引和本机设置。 | 需要为模板版本、项目工作流修订和运行快照定义归属及引用。[存储规范](docs/storage-standard.md) · [资源库](docs/resource-library.md) |
-| 业务与插件 | 已有 Scenario JSON、按章制作与审阅、资产提示词、在线或本地出图、LoRA 训练、本地立绘候选选用和语音生成入口。脚本 IDE 支持演出绑定、剧情选项与跳转，Ren’Py 可预览和导出。 | 现有插件管理器接收节点清单，按工作区启停，并直接依赖本地图像配置。立绘已有 ComfyUI 工作流样例，可用来验证外部执行器。章节梗概、角色概览等也有节点位置，自动生成能力须按各自实现验收。[插件管理](pipeline_plugins.py) · [按章制作与脚本 IDE](docs/resource-library.md) · [ComfyUI 样例](docs/comfyui-local-image.md) |
-| Token 与成本 | 文本生成请求有日志，可保存服务商返回的用量；按章制作已有部分结果复用。 | 将复用和用量归因扩展到具体节点实例、运行和获批产物，补齐媒体计费单位、重试及在途预算。[请求记录](generation_log.py) · [按章生成](scenario_production.py) |
-
-### 框架保留的职责
-
-| 部分 | 目标边界 |
-| --- | --- |
-| 工作流运行时（VM） | 读取版本化 JSON 图，解析端口与输入来源，判定就绪，调用执行器，记录运行、审核及发布。无界面也能执行。插件宿主负责发现能力、解析版本并报告缺失依赖。 |
-| Workshop | 编辑模式负责搭建模板、连线和封装 Group。运行模式沿用现有节点工作台，显示直接上下游、输入、日志、候选及审核。两种模式读取同一套图定义。 |
-| Database | 为项目、图修订、资源、运行和审核历史提供共用读写接口。文件按内容复用，插件提交资源引用，本机凭据与模型路径由本机配置解析。 |
-| IDE | 核心负责浏览工作区文件和代码版本。Ren’Py 的语义编辑、演出预览、Lint 与导出由视觉小说插件提供。 |
-
-Scenario、媒体生成、训练和引擎导出可随默认发行版作为第一方插件交付。一个插件可以贡献节点类型、Group、模板、执行器、视图或连接器。Prisma 对外的 MCP 适配器和调用外部 MCP 的连接器分别注册；默认发行版通过 MCP 暴露制作操作。WebUI、MCP 和 CLI 调用同一后端，读取同一任务和审核记录。
-
-### 阶段一 · 把现有流程迁成第一份模板
-
-1. **分开类型与实例。** 插件声明带命名空间的节点类型、具名输入和输出、类型及执行方法。模板给每个实例分配稳定 ID，保存参数与连线。边的两端都指向实例和具名端口。同一输入有多个候选来源时，必填口取得一个有效来源即满足，运行时记录选中的来源、输出口和版本。
-2. **定义三层记录。** 模板版本保存实例、连线、布局、默认参数及插件依赖。项目从指定模板版本建立独立的图修订。每次运行锁定项目、图修订、实例、实际输入版本、有效参数和执行插件版本。编辑布局不会触发执行，发布新版模板由项目显式采用。
-3. **从 MCP 提取共用执行接口。** 将就绪检查、调用、任务记录、重试和发布放入运行时，业务参数绑定交给对应执行器。区分就绪、启动和审核放行。生成、训练和付费操作默认手动启动。回流读取先前已发布的版本，首轮可为空。新候选通过审核后才成为下游可用版本。
-4. **迁移现有项目。** 以当前内建清单及旧项目可见的插件节点生成视觉小说工作流，沿用旧节点 ID 作为首批实例 ID。为迁移提供预览、备份、重复执行和恢复路径。按存储规范登记新记录的权威来源、引用和清理规则。停用插件后保留图、端口和历史，恢复兼容版本后可继续运行。新格式启用时同步更新项目注册约定及插件编写说明。
-
-**验收**　从无模型、无历史文件的克隆启动，既能打开空图，也能载入视觉小说模板。在同一图放两个相同类型的生成实例，分别用不同参数运行，以测试执行器验证任务、输出和审核记录独立。用一个含已通过资产的旧项目演练迁移、重复迁移和恢复，原资产、节点版本和脚本绑定均可查回。WebUI 与 MCP 看到同一个运行 ID 和同一版已发布结果。
-
-### 阶段二 · 用角色立绘验证 Group 和插件
-
-Group 将一张子图封装成一个逻辑节点。跨边界的接线显式映射到公开端口；在外层可以接线、选输入、运行和看状态，展开后可以定位到内部节点的日志、失败及待审核项。每个 Group 实例拥有独立的子节点实例和历史。作者可以配置整组审核，默认沿用内部审核点；要求公开的输出都就绪后对外发布。
-
-先封装「已确认的角色设计和提示词 → 生成立绘候选 → 选用并放行」。模型输入同时接受在线和本地来源。本地执行器可调用已有 ComfyUI 工作流，并将外部任务 ID、有效参数和候选文件登记到 Prisma。用这个案例验证只提供连接器的插件也能加载，停用连接器后仍能浏览历史产物。[本地立绘实现](plugins/local_portrait.py) · [ComfyUI 工作流](examples/comfyui/portrait-r5-144-api.json)
-
-**验收**　在一个项目放置两个立绘 Group，分别选在线和本地来源。打回其中一组的候选并重跑，另一组的输入、已批准立绘和日志保持可查。父图只收到各组已放行的具名输出。从任一成品能回查角色设计版本、模板修订、内部实例、模型参数和审核记录。无模型的克隆以测试执行器验证同一契约，有配置的设备分别验证真实在线与本地调用。
-
-### 阶段三 · 在 Workshop 完成模板编辑
-
-在运行时和 Group 契约通过验收后接入画布。第一版包括添加和复制实例、按端口连线、设置参数与备选来源、框选封装 Group、展开子图、保存模板版本，以及显示缺失插件。保存前提示类型不匹配、端口失效和未声明的循环。运行视图沿用现有连线图例与审核操作。[工作台与连线规范](docs/resource-library.md)
-
-**验收**　从空白 Workshop 搭出阶段二的模板，保存、关闭、重开后，端口映射、实例 ID 和布局一致。用模板新建两个项目，各自修改参数并运行。编辑其中一份图时，另一项目和已经启动的运行继续使用各自锁定的版本。导出模板并在干净工作区导入，缺插件时能定位受影响节点，补齐后能继续。
-
-### 默认视觉小说模板的制作与交付
-
-已接入 CharaDesign 母版、细化、修脸和表情差分、事件 CG、角色声线、逐句配音、BGM 和音效。每个节点可以从制作结果登记候选，审核后的版本流入演出绑定，再由脚本 IDE 输出 Ren’Py 工程。从空工作区可导入素材走完全流程，或分别配置在线服务及 ComfyUI。 [WebUI 与 MCP 操作](docs/resource-library.md#从-scenario-制作素材并交付) · [立绘工作台](docs/local-inpainting.md)
-
-#### 验收项
-
-| 工作 | 可复验的完成条件 |
-| --- | --- |
-| Token 与增量重算 | 以同一多场景样例比较首次运行、原样复跑、改一句台词和主动再抽一个候选。按 ID 获取所需片段；可复用的步骤原样复跑新增模型调用为零。改词只重算实际依赖项。按运行汇总估算、服务商报告及未知用量，计入重试和未采用候选，能查每个获批产物的成本。 |
-| 剧情依据与图像一致性 | 梗概及资产需求引用校对后的 Scenario 版本与台词 ID，可回查原文。先审核 CharaDesign 母版，再做高分辨率细化、局部修脸、表情差分和 CG。用同画布叠图检查站位和贴片边缘；成品可追溯到母版及任务。[资产试作计划](docs/asset-generation-plan.md) · [差分规格](docs/media-variants.md) |
-| 音频与实际交付 | 验证按角色声线生成日语台词、逐句重做，随后接入 BGM 和音效。用同一场戏导出纯文字版与含演出版，分别通过 Ren’Py SDK Lint 并实际播放，核对表情、语音触发位置与音乐循环。 |
-
-第二个游戏引擎、跨引擎表示和独立 VS Code 集成保留为后续选题。优先用默认视觉小说模板完成上述闭环，再根据第二个引擎的实际样例确定共用接口。
+`Reference/` 和 `build/` 用于本机参考和工作数据。从干净克隆即可启动，无需预装模型或历史产物。

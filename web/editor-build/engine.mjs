@@ -29,11 +29,12 @@ const themedSyntax = syntaxHighlighting(HighlightStyle.define([
   {tag: tags.invalid, color: 'var(--danger)'},
 ]));
 
-export function openEditor(parent, {onChange, onPosition, onSave, onProjectSearch, labels}) {
+export function openEditor(parent, {onChange, onPosition, onSave, onProjectSearch, labels, ariaLabel, phrases}) {
   const editing = new Compartment();
   const nonce = document.querySelector('meta[name="prisma-style-nonce"]').content;
   const common = [basicSetup, themedSyntax, EditorState.tabSize.of(4), EditorView.cspNonce.of(nonce),
-    EditorView.contentAttributes.of({'aria-label': '工程源码'}),
+    EditorView.contentAttributes.of({'aria-label': ariaLabel}),
+    EditorState.phrases.of(phrases),
     EditorView.updateListener.of((update) => {
       if (update.docChanged) onChange(update.state.doc.toString());
       if (update.docChanged || update.selectionSet) {
