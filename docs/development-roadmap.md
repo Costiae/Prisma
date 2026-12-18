@@ -2,6 +2,14 @@
 
 [返回 README](../README.md)
 
+## 当前优先项 · 用实际返工验证工具
+
+先用[独立工具包](scenario-and-cli.md#返工与演出对照)从原文做出一版，再改对白、换配音、调整角色出场并重新交付。用同一输入对比直接操作与辅助操作，每轮记录遗漏、误改、人工介入和成本。优先解决复跑中能还原的问题。Studio 继续承载已有工作流和审阅。
+
+已覆盖的回归用例见 `tests/test_prisma_toolkit.py` 和 `tests/test_production_route.py`。下一轮用相同场景分别交给可看图和纯文本的 Agent，比较角色出场与差分切换的实机表现。当前的脚本和素材比对只能验证工程变化，尚不能证明模型的作品质量提升。
+
+## Studio 现有能力
+
 路线图的「项目工作流」打开 Workshop。可创建和复制实例、按具名端口接线、框选封装 Group，并保存或交换模板版本。内建的「立绘 Group」模板包含在线及 ComfyUI 两组，每组独立合成提示词、生成候选和审核立绘。原有视觉小说模板仍可继续使用。[工作流与模板](resource-library.md#项目工作流) · [ComfyUI 连接器](comfyui-local-image.md)
 
 「运行用量」会列出模型调用、缓存复用和媒体数量。章节梗概可从已通过的 Scenario 提取台词依据并登记校订。演出绑定可为 BGM 指定循环或单次播放。使用 `python -m unittest discover -s tests -v` 在空工作区验证工作流隔离、模板交换、Scenario 增量重算及纯文字和含素材的 Ren’Py ZIP。[演出与导出](resource-library.md#演出绑定与导出验收)

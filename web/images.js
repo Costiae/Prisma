@@ -9,7 +9,64 @@
     library: 'A young woman with long dark brown hair and a simple ribbon, cream cardigan and teal pleated skirt, reading an open book beside a wooden library desk, warm light from a tall window, bookshelves and stacked books, candid three-quarter view, colored outlines, vivid colors and crisp flat cel shadows, Japanese anime visual novel illustration.',
   };
   const activeState = (job) => ['running', 'cancelling'].includes(job?.state);
-  const kindLabels = {generate: tr('生成'), train: tr('训练'), install: tr('安装')};
+  const kindLabels = {generate: tr('生成'), train: tr('训练'), install: tr('安装'), upscale: tr('动漫超分'),
+    palette_match: tr('局部校色'), cel_pass: tr('分层绘制')};
+
+  function celEditor(job) {
+    const panel = document.createElement('details');
+    const summary = document.createElement('summary');
+    summary.textContent = tr('分层绘制');
+    const recipe = document.createElement('textarea');
+    recipe.rows = 5;
+    recipe.setAttribute('aria-label', tr('绘制步骤（JSON 数组）'));
+    recipe.placeholder = '[{"box":[20,20,80,80],"dy":2,"feather":12}]';
+    const submit = document.createElement('button');
+    submit.type = 'button';
+    submit.textContent = tr('生成分层候选');
+    submit.onclick = () => {
+      let operations;
+      try { operations = JSON.parse(recipe.value); } catch { /* handled below */ }
+      if (!Array.isArray(operations) || !operations.length) return report(tr('请填写绘制步骤数组。'), true);
+      return submitJob('/cel-pass', {source_job: job.id, operations});
+    };
+    panel.append(summary, recipe, submit);
+    return panel;
+  }
+
+  function paletteEditor(job) {
+    const panel = document.createElement('details');
+    const summary = document.createElement('summary');
+    summary.textContent = tr('局部校色');
+    panel.append(summary);
+    const fieldInput = (text, hint) => {
+      const label = document.createElement('label');
+      label.textContent = text;
+      const input = document.createElement('input');
+      input.placeholder = hint;
+      label.append(input);
+      panel.append(label);
+      return input;
+    };
+    const box = fieldInput(tr('校色框（左上角 x,y,宽,高）'), '80,60,30,80');
+    const sample = fieldInput(tr('源图取样点（x,y）'), '96,95');
+    const palette = fieldInput(tr('标准色任务 ID'), job.id);
+    const target = fieldInput(tr('标准色取样点（x,y）'), '200,240');
+    const tolerance = fieldInput(tr('颜色容差（1–128）'), '36');
+    tolerance.value = '36';
+    const submit = document.createElement('button');
+    submit.type = 'button';
+    submit.textContent = tr('生成校色候选');
+    submit.onclick = () => {
+      const values = input => input.value.split(/[,，]/).map(x => /^\d+$/.test(x.trim()) ? Number(x) : null);
+      const params = {box: values(box), source_point: values(sample), palette_point: values(target)};
+      if (params.box.length !== 4 || params.source_point.length !== 2 || params.palette_point.length !== 2 ||
+          Object.values(params).flat().includes(null)) return report(tr('请按原图像素填写校色框和取样点。'), true);
+      return submitJob('/palette-match', {...params, source_job: job.id, palette_job: palette.value.trim() || job.id,
+        tolerance: Number(tolerance.value)});
+    };
+    panel.append(submit);
+    return panel;
+  }
   const stateLabels = {running: tr('进行中'), cancelling: tr('正在取消'), done: tr('完成'), failed: tr('失败'), cancelled: tr('已取消'), interrupted: tr('已中断')};
   let catalog = null;
   let currentJob = '';
@@ -98,14 +155,14 @@
     }
   }
 
-  function updateResolutionOptions(family) {
-    const maxPixels = family === 'anima' ? 2359296 : family === 'sdxl' ? 1048576 : 655360;
+  function updateResolutionOptions(family, windowsAnima) {
+    const maxPixels = windowsAnima ? 640 * 960 : family === 'anima' ? 2359296 : family === 'sdxl' ? 1048576 : 655360;
     for (const option of get('local-size').options) {
       const [width, height] = option.value.split('x').map(Number);
       option.disabled = width * height > maxPixels;
     }
     if (get('local-size').selectedOptions[0]?.disabled) {
-      get('local-size').value = family === 'anima' || family === 'sdxl' ? '1024x1024' : '512x896';
+      get('local-size').value = windowsAnima ? '640x928' : family === 'anima' || family === 'sdxl' ? '1024x1024' : '512x896';
     }
   }
 
@@ -118,7 +175,27 @@
     const anima = environment?.training_models?.find((model) => model.id === 'anima');
     const sd1 = environment?.training_models?.find((model) => model.id === 'sd1');
     const family = selectedLoraFamily();
-    updateResolutionOptions(family);
+    const windowsAnima = family === 'anima' && Boolean(environment?.supported);
+    updateResolutionOptions(family, windowsAnima);
+    const canRefine = local && windowsAnima && value('sampler') === 'er_sde'
+      && value('local-size').split('x').every((n) => Number(n) % 32 === 0);
+    get('hires-row').hidden = get('hires').disabled = !canRefine;
+    if (!canRefine) get('hires').checked = false;
+    get('hires-sigma-row').hidden = get('hires-sigma').disabled = !get('hires').checked;
+    const poseAllowed = local && windowsAnima && value('sampler') === 'er_sde'
+      && !get('hires').checked && value('compare') === 'none' && !inBackgroundNode();
+    get('pose-source-row').hidden = get('pose-source').disabled = !poseAllowed || Boolean(value('reference-job'));
+    get('reference-job-row').hidden = get('reference-job').disabled = !poseAllowed || Boolean(value('pose-source'));
+    get('reference-mode-row').hidden = get('reference-mode').disabled = get('reference-job').disabled || !value('reference-job');
+    const attention = value('reference-mode') === 'attention';
+    for (const control of ['reference-start', 'reference-strength', 'reference-layers']) {
+      get(control + '-row').hidden = get(control).disabled = get('reference-mode').disabled || !attention;
+    }
+    get('second-reference-row').hidden = get('second-reference').disabled = get('reference-mode').disabled || attention;
+    get('detail-row').hidden = get('detail').disabled = get('pose-source').disabled || !value('pose-source');
+    get('detail-sigma-row').hidden = get('detail-sigma').disabled = get('detail').disabled || !value('detail').trim();
+    get('keep-top-row').hidden = get('keep-top').disabled = get('detail').disabled || Boolean(value('detail').trim());
+    get('keep-top').max = Number(value('local-size').split('x')[1]) - 64;
     const sdxlReady = environment?.training_supported && environment?.training_device?.includes('MPS')
       && sdxl?.available && sdxl?.trainer_available;
     const animaReady = environment?.training_supported && anima?.available && anima?.trainer_available;
@@ -133,7 +210,9 @@
     get('local').hidden = get('local').disabled = !local;
     get('online').hidden = get('online').disabled = local;
     get('mode-note').textContent = local
-      ? (family === 'anima'
+      ? (windowsAnima
+        ? tr('Windows Anima 使用 TrainFlow，每次生成一张。选择 ER-SDE 可启用二次细化。')
+        : family === 'anima'
         ? (animaReady ? tr('本地出图使用动漫专用 Anima Base、Apple MLX 与所选 LoRA。')
           : tr('Anima 本地生成需要 Apple Silicon；请在工具箱安装 Anima Base 与 MFlux。'))
         : family === 'sdxl'
@@ -153,13 +232,17 @@
     get('export-lora').disabled = exportingLora || !value('lora');
     get('use-existing-lora').disabled = !value('existing-lora-select');
     get('install').disabled = working || !environment?.supported || Boolean(environment.engine && environment.model);
+    get('install-upscale').hidden = !environment?.supported;
+    get('upscale-gpu-row').hidden = !environment?.anime_upscale;
+    get('install-upscale').disabled = working || Boolean(environment?.anime_upscale);
+    get('install-upscale').textContent = environment?.anime_upscale ? tr('动漫超分已安装') : tr('安装动漫超分');
     get('install-train').disabled = working || !environment?.training_supported
       || Boolean(installModel?.available && installModel?.trainer_available);
     get('train').disabled = working || !environment?.training_supported
       || !trainModel?.available || !trainModel?.trainer_available || !value('train-dataset');
     get('replay').disabled = working;
     const comparing = value('compare') !== 'none';
-    get('count').max = local && comparing ? '2' : '4';
+    get('count').max = local && windowsAnima ? '1' : local && comparing ? '2' : '4';
     if (numeric('count') > Number(get('count').max)) get('count').value = get('count').max;
     get('weight').disabled = !value('lora') || comparing;
   }
@@ -222,6 +305,15 @@
     const defaults = JSON.stringify([generation, training]);
     if (appliedDefaults === defaults) return;
     appliedDefaults = defaults;
+    get('hires').checked = false;
+    get('hires-sigma').value = '0.4';
+    get('reference-job').value = get('pose-source').value = get('keep-top').value = '';
+    get('second-reference').value = get('detail').value = '';
+    get('reference-mode').value = 'panel';
+    get('reference-start').value = '0.20';
+    get('reference-strength').value = '1';
+    get('reference-layers').value = 'wide';
+    get('detail-sigma').value = '0.32';
     trainingRankTouched = true;
     trainingStepsTouched = true;
     const setValue = (id, value) => {
@@ -407,7 +499,8 @@
       && (lora.family !== 'sdxl' || (catalog.local?.training_device?.includes('MPS')
         && catalog.local?.training_models?.some((model) => model.id === 'sdxl'
           && model.available && model.trainer_available))));
-    const signature = JSON.stringify([job?.id, job?.images, job?.checkpoints, job?.checkpoints.map(canUse)]);
+    const signature = JSON.stringify([job?.id, job?.state, catalog?.local?.anime_upscale,
+      job?.images, job?.checkpoints, job?.checkpoints.map(canUse)]);
     if (signature === lastGallery) return;
     lastGallery = signature;
     const artifactURL = (category, name) => `${api}/files/${job.id}/${category}/${encodeURIComponent(name)}`;
@@ -456,6 +549,35 @@
       save.download = name;
       save.textContent = tr('下载');
       actions.append(add, save);
+      if (completed && job.kind === 'generate' && !background && !inBackgroundNode()
+          && job.images.length === 1 && job.options.mode === 'local' && job.options.family === 'anima'
+          && !job.options.hires && localPluginEnabled && catalog?.local?.supported) {
+        const pose = document.createElement('button');
+        pose.type = 'button';
+        pose.textContent = tr('换姿或局部细化');
+        pose.onclick = () => {
+          reuse({...job.options, sampler: 'er_sde', reference_job: null, second_reference_job: null,
+            pose_source: job.id, keep_top: null, detail_boxes: null, detail_sigma: null});
+          if (value('pose-source') !== job.id || get('keep-top').disabled) return;
+          get('keep-top').focus();
+          report(tr('换姿时填写保留顶部的高度。局部细化时填写 1 至 4 个椭圆的外接框，每行依次填左上角 x、y、宽、高，单位为原图像素。'));
+        };
+        actions.append(pose);
+      }
+      if (completed && job.kind === 'generate' && localPluginEnabled && catalog?.local?.anime_upscale) {
+        for (const [model, label] of [['realesr-animevideov3', tr('动画超分 2×')],
+          ['realesrgan-x4plus-anime', tr('插画超分 4×')]]) {
+          const button = document.createElement('button');
+          button.type = 'button';
+          button.textContent = label;
+          button.onclick = () => {
+            if (!get('upscale-gpu').reportValidity()) return;
+            const gpu = value('upscale-gpu') === '' ? undefined : numeric('upscale-gpu');
+            submitJob('/upscale', {source_job: job.id, source_name: item.name, model, gpu});
+          };
+          actions.append(button);
+        }
+      }
       if (background) {
         const choose = document.createElement('button');
         choose.type = 'button';
@@ -468,6 +590,10 @@
         actions.append(choose);
       }
       card.append(preview, caption, actions);
+      if (completed && localPluginEnabled && job.images.length === 1 && ['generate', 'palette_match', 'cel_pass'].includes(job.kind)) {
+        if (job.kind !== 'cel_pass') card.append(paletteEditor(job));
+        card.append(celEditor(job));
+      }
       gallery.append(card);
     }
     for (const item of job?.checkpoints || []) {
@@ -539,6 +665,18 @@
       return report(tr('该任务使用的 LoRA 已不可用。请重新导入权重。'), true);
     }
     setMode(options.mode);
+    get('hires').checked = Boolean(options.hires);
+    get('hires-sigma').value = options.hires_sigma ?? 0.4;
+    get('pose-source').value = options.pose_source || '';
+    get('reference-job').value = options.reference_job || '';
+    get('second-reference').value = options.second_reference_job || '';
+    get('reference-mode').value = options.reference_mode || 'panel';
+    get('reference-start').value = options.reference_start ?? 0.20;
+    get('reference-strength').value = options.reference_strength ?? 1;
+    get('reference-layers').value = options.reference_layers || 'wide';
+    get('detail').value = (options.detail_boxes || []).map(box => box.join(',')).join('\n');
+    get('detail-sigma').value = options.detail_sigma ?? 0.32;
+    get('keep-top').value = options.keep_top ?? '';
     selectedPrompt = options.prompt_id || null;
     const values = {prompt: options.prompt, count: options.count};
     if (options.mode === 'local') {
@@ -633,6 +771,7 @@
     } catch (error) { report(error.message, true); }
   };
   get('install').onclick = () => submitJob('/install', {target: 'inference'});
+  get('install-upscale').onclick = () => submitJob('/install', {target: 'upscale'});
   get('install-base').onchange = controls;
   get('train-base').onchange = () => {
     if (!trainingRankTouched) get('train-rank').value = ['iris3b', 'anima'].includes(value('train-base')) ? '16'
@@ -665,6 +804,9 @@
       controls();
     }
   };
+  get('hires').onchange = get('sampler').onchange = get('local-size').onchange = controls;
+  get('detail').oninput = get('reference-job').oninput = get('pose-source').oninput = controls;
+  get('reference-mode').onchange = controls;
   get('lora').onchange = () => {
     get('weight').value = catalog?.loras.find((x) => x.id === value('lora'))?.weight ?? 0.35;
     const family = selectedLoraFamily();
@@ -739,6 +881,26 @@
     }
     if (data.mode === 'local') {
       const [width, height] = value('local-size').split('x').map(Number);
+      if (!get('hires').disabled && get('hires').checked) {
+        data.hires = true;
+        data.hires_sigma = numeric('hires-sigma');
+      }
+      if (!get('pose-source').disabled && value('pose-source')) {
+        data.pose_source = value('pose-source');
+        if (value('detail').trim()) {
+          data.detail_boxes = value('detail').trim().split(/\r?\n/).map(row =>
+            row.split(/[,，]/).map(token => /^\d+$/.test(token.trim()) ? Number(token) : null));
+          data.detail_sigma = numeric('detail-sigma');
+        } else data.keep_top = numeric('keep-top');
+      }
+      if (!get('reference-job').disabled && value('reference-job')) data.reference_job = value('reference-job');
+      if (!get('reference-start').disabled) {
+        data.reference_mode = 'attention';
+        data.reference_start = numeric('reference-start');
+        data.reference_strength = numeric('reference-strength');
+        data.reference_layers = value('reference-layers');
+      }
+      if (!get('second-reference').disabled && value('second-reference')) data.second_reference_job = value('second-reference');
       const loras = [value('lora')];
       if (value('compare') !== 'none') loras.push(value('compare'));
       if (loras.length === 2 && loras[0] === loras[1]) return report(tr('请选择两项不同的配置进行对照。'), true);

@@ -8,7 +8,7 @@ import shutil
 
 from prisma import asset_destination, quoted, reserved_windows_name, write_project
 from script_screens import SCREEN_FILE, VARIABLE_FILE, render_screens, render_variables, screens_from_source, variables_from_source
-from script_story import cut_project_story, edit_story, inspect_project_story, inspect_story
+from script_story import cut_project_story, edit_story, inspect_project_story, inspect_story, spoken_lines
 
 
 ASSET_LITERAL = re.compile(r'''["'](prisma_assets/[^"'\r\n]+)["']''')
@@ -398,6 +398,22 @@ class ScriptEditor:
         check_paths(checked, managed, aliases)
         return dict(result, files=checked, conflicts=[])
 
+    def _voice_issues(self, sources, assets):
+        # Inspect the actual script revision, even if the project draft has moved on.
+        takes = {}
+        for name, text in sources.items():
+            if not name.lower().endswith('.rpy') or name.lower().startswith('tl/') or 'voice "' not in text:
+                continue
+            for path, line, speaker, content in spoken_lines(text):
+                if path not in assets:
+                    continue
+                if path not in takes:
+                    takes[path] = self.resources.asset(assets[path]).get('generation', {})
+                take = takes[path]
+                if (take.get('source_text', content) != content
+                        or speaker is not None and take.get('character', speaker) != speaker):
+                    yield {'file': name, 'line': line, 'message': f'配音与当前说话人或台词不符，请重新绑定「{path}」。'}
+
     def check(self, data):
         project = data.get('project_id')
         self.resources.project_record(project)
@@ -406,7 +422,7 @@ class ScriptEditor:
         aliases = self._project_assets(project, data.get('project_assets', {}))
         check_paths(sources, managed, aliases)
         labels = {}
-        issues = []
+        issues = list(self._voice_issues(sources, data.get('managed_assets', {})))
         has_start = False
         for name, text in sources.items():
             if PurePosixPath(name).suffix.lower() not in SCRIPT_TYPES:
@@ -429,6 +445,8 @@ class ScriptEditor:
         managed = self._files(project, sources, record['managed_assets'])
         aliases = self._project_assets(project, record.get('project_assets', {}))
         check_paths(sources, managed, aliases)
+        if issue := next(self._voice_issues(sources, record['managed_assets']), None):
+            raise ValueError(f"{issue['file']}:{issue['line']} {issue['message']}")
         write_project(output, sources, {**managed, **aliases})
 
     def make_archive(self, project, root, record):

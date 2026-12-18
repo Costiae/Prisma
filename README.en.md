@@ -4,6 +4,22 @@
 
 Prisma turns prose, scripts, and media into playable Ren’Py projects. Start with a text-only build, then create or import backgrounds, sprites, CGs, voices, music, and sound effects. Work through the project roadmap one node at a time and approve the results to pass them downstream.
 
+## Agent work directories
+
+Initialize a separate work with `python -B -m prisma_toolkit init works/my-novel`. Add `--project works/my-novel` before draft, review or build to isolate outputs by run. Use `status`, `runs`, `inspect --untracked` and `clean --dry-run` to audit it. Back up the entire work including its hidden `.prisma` folder separately from Git. [Storage and cleanup](docs/storage-standard.md#agent-作品目录与清理)
+
+## Try the standalone toolkit
+
+With Python 3.11+ you can draft, inspect and build a two-scene story from a clean clone. The toolkit uses only the standard library and runs without Studio, a workspace or any models.
+
+```sh
+python -m prisma_toolkit draft examples/crossing/raw.md build/v1.json --speakers examples/crossing/speakers.json
+python -m prisma_toolkit review build/v1.json > build/review.json
+python -m prisma_toolkit build build/v1.json build/crossing
+```
+
+Edit the Scenario in place, keeping line IDs. Run `python -m prisma_toolkit review build/v1.json --before build/review.json --changes-only` to see affected lines. Pass the same `--cues` and `--font` to review and build. Use `draft --previous build/v1.json` to reuse exact matches when importing revised prose. The MCP equivalent is `script_review`. Use the workspace CLI or Studio below for project history.
+
 ## Quick start
 
 Run this command from the repository root. The WebUI, CLI, and MCP server require Python 3.11 or later. The base workflow uses the standard library.

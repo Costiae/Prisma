@@ -74,6 +74,24 @@ class MediaDelivery(unittest.TestCase):
             self.assertLess(script.index('    voice '), script.index('終電が来た。'))
             self.assertLess(script.index('    stop music'), script.index('ホームから出た。'))
 
+    def test_review_reuses_rule_draft_ids_and_reports_only_affected_lines(self):
+        def call(tool, **args):
+            return self.prisma.invoke(tool, args)
+
+        raw = '# 夜の駅\n「終電が来た。」\nホームから出た。'
+        original = call('scenario_draft', raw=raw, speakers={'2': '凛'}, mode='rules')
+        shifted = call('scenario_draft', raw='\n' + raw, previous=original['scenario'], mode='rules')
+        self.assertFalse(shifted['pending'])
+        before = call('script_review', scenario=original['scenario'])
+        after = call('script_review', scenario=shifted['scenario'], before=before, changes_only=True)
+        self.assertEqual(after['changes'], [])
+        self.assertNotIn('timeline', after)
+        shifted['scenario']['chapters'][0]['scenes'][0]['lines'][1]['direction'] = '遠くを見る'
+        change = call('script_review', scenario=shifted['scenario'], before=before, changes_only=True)
+        self.assertEqual(change['changes'][0]['after'], {'direction': '遠くを見る'})
+        with self.assertRaisesRegex(ValueError, '请选择项目'):
+            call('script_review')
+
     def test_legacy_and_invalid_bgm_settings(self):
         asset = self.images.resources.register_asset('score.wav', blob=tone(30))
         args = {'scenario': SCENARIO, 'asset_ids': {'score.wav': asset['id']}}

@@ -2,6 +2,36 @@
 
 [返回 README](../README.md)
 
+## 返工与演出对照
+
+只处理本地文件时用 `python -m prisma_toolkit`。以下命令从两场短篇开始，输出目录和草稿文件须使用新路径。保留工作区任务、资产登记和导出历史时用 `python prisma.py`，两者共用同一套解析器与编译器。
+
+```sh
+python -m prisma_toolkit draft examples/crossing/raw.md build/first.json --speakers examples/crossing/speakers.json
+python -m prisma_toolkit review build/first.json > build/first-review.json
+python -m prisma_toolkit draft examples/crossing/raw.md build/revision.json --previous build/first.json
+```
+
+在 `build/revision.json` 中把第三条文本改成 “That was the fare home.”，保留其 `id`。然后运行下列命令。第一次比较应只有该句的 `text` 变化。
+
+```sh
+python -m prisma_toolkit review build/revision.json --before build/first-review.json --changes-only
+python -m prisma_toolkit build build/revision.json build/crossing-revision
+```
+
+- **从原文重排**时，规则解析器的 `--previous` 读取旧 Scenario JSON。在同章名、同场景 ID 下，整场文本完全一致就逐项复用，否则只复用前后各出现一次的相同文本。复用台词 ID 和已有的对白说话人，新行号映射优先。跨场移动、改写、重复句的歧义需人工核对。此选项不合并旧稿的演出备注或模型批次缓存。用 `by_line_id` 保留演出。旧的按位置绑定仍随位置移动。
+- **有素材时**给两次 review 和各自的 build 传入对应的 `--cues` 与 `--font`。完整报告的 `timeline` 按台词列出本句动作、持续的背景、角色与音乐，还有本句配音、音效及实际打包路径。路径包含内容哈希，原地替换同名素材也能比较。`script_line` 指向生成脚本中该句的定位注释。比较忽略单纯的行号变化。
+- **检查配音**时，`voice_unchanged_after_edit` 表示改词或换人后仍引用同一份音频，需复听。工作区有录制来源记录时，`voice_source_mismatch` 表示明确冲突。导出时会拦截已知冲突。重录后请明确绑定新录音再导出。已通过的声线与端口不变时，重新通过配音会保留仍匹配的其他录音。
+- **范围**限于线性 Scenario 和声明的演出动作。报告不预测阅读速度、音频何时自然结束，也不执行自定义脚本或辨听声音。IDE 另在检查和交付时核对能静态识别的托管配音与对白。没有来源信息的音频仍需人工复核。
+
+MCP 规则解析使用 `scenario_draft` 的 `mode="rules"` 和 `previous`。只读工具 `script_review` 与 HTTP `POST /api/script/review` 共用实现。可传 `scenario`、`cues`、`asset_ids`、`font` 和上次完整报告 `before`，或直接指定项目与旧项目修订。下面的 ID 为占位符，使用 `project_history` 返回的项目修订，区别于脚本版本或节点版本。
+
+```json
+{"project_id":"0123456789abcdef","before_revision":"<revision>","changes_only":true}
+```
+
+`changes_only` 省略整份时间轴，因此不能作为下一次的基线。审阅 JSON v1 是本地可重建的临时对照，包含原文和素材名，建议放在 `build/`。项目继续以已有 Scenario、演出绑定、素材和项目修订为准。备份这些输入即可，旧报告可删除后重建，无需迁移项目。若要比较同名素材被覆盖前后的变化，覆盖前请保留基线报告。
+
 ## 运行基础流水线
 
 构建需要 Python 3.11 或以上版本，仅使用标准库。从仓库根目录运行，先把 `path/to/novel.txt` 换成实际文件路径。中文预览可用 `--font` 指定覆盖所需字符的字体，示例使用 Windows 的微软雅黑。

@@ -2,6 +2,7 @@
 
 import argparse
 import json
+import platform
 from pathlib import Path
 
 from huggingface_hub import HfApi, snapshot_download
@@ -24,6 +25,9 @@ def main():
     parser.add_argument('--cache-dir', type=Path, required=True)
     parser.add_argument('--metadata', type=Path, required=True)
     options = parser.parse_args()
+
+    if not (platform.system() == 'Darwin' and platform.machine().lower() in ('arm64', 'aarch64')):
+        raise SystemExit('MFlux Iris-3B downloads are only supported on Apple Silicon (macOS arm64).')
 
     api = HfApi(token=False)
     model_revision = api.model_info(MODEL_REPO).sha

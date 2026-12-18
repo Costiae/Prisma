@@ -6,7 +6,6 @@ from hashlib import sha256
 from uuid import uuid4
 import re
 import json
-import os
 from pathlib import Path
 import shutil
 import urllib.error
@@ -18,6 +17,7 @@ from prisma import (CHAPTER_ID, LINE_CUES, anchor_scenario, build_project, decod
 from llm_credentials import LocalLlmCredentials
 from api_providers import ApiProviders, api_request
 from generation_log import RunJournal, measured_usage
+from prisma_toolkit.review import review, voice_issues
 
 
 def require_text(data, key):
@@ -74,7 +74,8 @@ def draft(data):
         return {'scenario': scenario, 'pending': pending, 'engine': 'openai-compatible'}
     if llm.get('mode', 'rules') != 'rules':
         raise ValueError('未知的 Scenario 生成模式。')
-    scenario, pending = draft_scenario(require_text(data, 'raw'), speakers, require_text(data, 'heading').strip() or None)
+    scenario, pending = draft_scenario(require_text(data, 'raw'), speakers, require_text(data, 'heading').strip() or None,
+                                       previous=data.get('previous'))
     return {'scenario': scenario, 'pending': pending, 'engine': 'rules'}
 
 
@@ -490,6 +491,8 @@ class StudioWorkflow:
         model_ref = None
         speakers = data.get('speakers', {})
         if mode == 'openai-compatible':
+            if data.get('previous') is not None:
+                raise ValueError('只有规则解析支持从上一稿沿用台词 ID。')
             if not isinstance(speakers, dict) or type(data.get('line_ids', False)) is not bool:
                 raise ValueError('说话人映射或台词 ID 选项无效。')
             provider, declared = self.providers.resolve_node_model('text', data.get('model_override') or llm_model_ref(settings))
@@ -621,13 +624,36 @@ class StudioWorkflow:
         state, _ = self.resources.snapshot(inputs, project=data.get('project_id'))
         return {key: state[key] for key in ('source_id', 'scenario_id', 'cues_id')}
 
+    def review_script(self, data):
+        def snapshot(revision):
+            if not data.get('project_id'):
+                raise ValueError('请选择项目版本或提供 Scenario。')
+            project = self.resources.load_project({'id': data['project_id'], 'revision': revision})
+            return dict(scenario=project['scenario'], cues=project['cues'], asset_ids=project['assets'],
+                        config=project['config'], font=project['font'], project_title=project['title'])
+
+        before = data.get('before')
+        if data.get('before_revision'):
+            if before is not None:
+                raise ValueError('请只选一种对照来源。')
+            before = self._compile(snapshot(data['before_revision']), reviewing=True)
+        if 'scenario' not in data:
+            if any(key in data for key in ('cues', 'asset_ids', 'font', 'config', 'project_title')):
+                raise ValueError('自定义演出或素材时请同时提供 Scenario。')
+            data = {**data, **snapshot(None)}
+        return self._compile(data, reviewing=True, before=before)
+
     def preview_script(self, data):
+        return self._compile(data)
+
+    def _compile(self, data, *, reviewing=False, before=None):
         scenes = parse_scenario(data.get('scenario'))
         registered = data.get('asset_ids', {})
         if not isinstance(registered, dict):
             raise ValueError('素材须为文件名映射。')
         used = {}
         paths = {}
+        generations = {}
 
         def resolve(name):
             if name in paths:
@@ -640,6 +666,7 @@ class StudioWorkflow:
             if Path(name).suffix.lower() != Path(media['name']).suffix.lower():
                 raise ValueError(f'素材「{name}」的扩展名与原文件不匹配。')
             used[name] = ident
+            generations[name] = media.get('generation', {})
             path = self.resources.asset_path(media)
             paths[name] = path
             return path
@@ -654,12 +681,16 @@ class StudioWorkflow:
             if config is None:
                 config = project['config']
             project_title = data.get('project_title', project['title'])
-        points = []
+        points, destinations = [], {}
         script, files = render_script(scenes, read_cues(data), Path('.'), Path(font) if font else None,
-                                  asset_resolver=resolve, source_map=points, config=config,
+                                  asset_resolver=resolve, source_map=points, asset_map=destinations, config=config,
                                   project_title=project_title)
+        if reviewing:
+            return review(points, destinations, before, changes_only=data.get('changes_only', False),
+                          generations=generations)
         ids_by_path = {path: used[name] for name, path in paths.items()}
         return {'script': script, 'points': points, 'used_assets': used,
+                'issues': list(voice_issues(points, generations)),
                 'managed_assets': {name: ids_by_path[path] for name, path in files.items()}}
 
     def bind_script(self, data):
@@ -733,16 +764,21 @@ def make_archive(data, root, resolve_image, *, resources=None, links=None, appro
         if Path(name).suffix.lower() != source.suffix.lower():
             raise ValueError('素材名须保留原图的扩展名。')
         shutil.copyfile(source, assets / name)
+    generations = {}
     for name, ident in registered.items():
         media = resources.asset(ident)
+        generations[name] = media.get('generation', {})
         if Path(name).suffix.lower() != Path(media['name']).suffix.lower():
             raise ValueError('素材名须保留原文件扩展名。')
         shutil.copyfile(resources.asset_path(media), assets / name)
 
     font_name = require_text(data, 'font')
     font = upload_path(assets, font_name) if font_name else None
-    script, files = render_script(scenes, read_cues(data), assets, font, confine_assets=True,
+    points = []
+    script, files = render_script(scenes, read_cues(data), assets, font, confine_assets=True, source_map=points,
                                   config=data.get('config'), project_title=data.get('project_title', 'Prisma'))
+    if issue := next(voice_issues(points, generations), None):
+        raise ValueError(f"{issue['id']} 配音与当前说话人或台词不符，请重新绑定「{issue['file']}」。")
     if approved_script is not None and script != approved_script:
         raise ValueError('工程内容与已通过的脚本版本不同。请回到脚本生成，预览并通过当前版本。')
     project = root / 'project'

@@ -15,7 +15,7 @@ CALL = re.compile(rf'call ({NAME})')
 SCREEN = re.compile(rf'(show|hide|call) screen ({NAME})')
 PAUSE = re.compile(r'pause (\d+(?:\.\d+)?)')
 CHARACTER = re.compile(rf'define\s+({NAME})\s*=\s*Character\(({LITERAL})\)')
-MEDIA = re.compile(rf'(show expression|play music|play sound|voice) "(prisma_assets/[a-f0-9]{{24}}\.\w+)"(.*)')
+MEDIA = re.compile(r'(show expression|play music|play sound|voice) "(prisma_assets/[a-f0-9]{24}\.\w+)"(.*)')
 TOKENS = re.compile(
     r"#[^\n]*|(\"\"\"|''')(?:\\.|(?!\1)[\s\S])*?(?:\1|\Z)"
     r"""|"(?:\\[\s\S]|[^"\\\n])*"|'(?:\\[\s\S]|[^'\\\n])*'"""
@@ -165,6 +165,23 @@ def _inspect(lines, scenes, protected, selected, targets):
     return {'scenes': [{'name': item['name'], 'line': item['line']} for item in scenes],
             'scene': scene['name'] if scene else '', 'rows': rows, 'characters': characters,
             'diagnostics': diagnostics}
+
+
+def spoken_lines(text):
+    """Pair static managed voice commands with their dialogue within the same label."""
+    _, lines, scenes, protected = _source({'text': text})
+    speakers = {match[1]: _literal_text(match[2]) for i, line in enumerate(lines)
+                if i not in protected and (match := CHARACTER.fullmatch(line))}
+    for scene in scenes:
+        pending = None
+        for row in _rows(lines, scene, protected)[0]:
+            if row.get('action') == 'voice':
+                pending = row['path']
+            elif pending and row['kind'] == 'dialogue':
+                yield pending, row['line'], speakers.get(row['speaker']), row['content']
+                pending = None
+            elif row['kind'] not in ('media', 'transition', 'stop', 'pause'):
+                pending = None
 
 
 def inspect_story(data):

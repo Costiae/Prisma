@@ -146,6 +146,43 @@ class ProductionRoute(unittest.TestCase):
             packaged = [archive.read(path) for path in archive.namelist() if path.endswith('.wav')]
             self.assertCountEqual(packaged, [tone(sample) for sample in (11, 22, 44, 59)])
 
+    def test_retake_after_rewrite_preserves_unaffected_voice_and_blocks_stale_delivery(self):
+        self.submit_and_review('voice-baseline', character_id=self.character, engine='import', voice='Rin')
+        def take(line, sample):
+            return self.submit_and_review('voice-assets', line_id=line,
+                                          asset_id=self.asset('line.wav', tone(sample)))['audio']['id']
+
+        first = take('station-voice', 11)
+        second = take('station-reply', 22)
+        for line, ident in [('station-voice', first), ('station-reply', second)]:
+            self.submit_and_review('cues', action='voice', line_id=line, asset_id=ident)
+        project = self.resources.load_project({'id': self.project})
+        self.scenario = project['scenario']
+        self.scenario['chapters'][0]['scenes'][0]['lines'][1]['text'] = '終電はもう行った。'
+        self.resources.save_project(project)
+        self.review('scenario', capture_project=True)
+        def changes():
+            return self.call('script_review', before_revision=project['revision'], changes_only=True)
+
+        diff = changes()
+        self.assertEqual([r['id'] for r in diff['changes']], ['station-voice'])
+        self.assertEqual([issue['code'] for issue in diff['issues']], ['voice_source_mismatch'])
+        with self.assertRaisesRegex(ValueError, '说话人或台词不符'):
+            self.service.invoke('renpy_export', dict(scenario=self.scenario, cues=project['cues'], asset_ids=project['assets']))
+        with self.assertRaisesRegex(ValueError, '说话人或台词不符'):
+            self.export()
+        draft = self.call('script_editor_open')
+        checked = self.call('script_editor_check', files=draft['files'], managed_assets=draft['managed_assets'])
+        self.assertIn('说话人或台词不符', checked['issues'][0]['message'])
+        new = take('station-voice', 33)
+        approved = self.call('pipeline_state')['published']['voice-assets']['outputs']['audio']
+        self.assertEqual({ref['id'] for ref in approved}, {new, second})
+        self.submit_and_review('cues', action='voice', line_id='station-voice', asset_id=new)
+        self.assertEqual(changes()['issues'], [])
+        with self.export() as archive:
+            self.assertCountEqual([archive.read(n) for n in archive.namelist() if n.endswith('.wav')],
+                                  [tone(22), tone(33)])
+
     def test_online_cg_and_audio_share_provider_and_review_records(self):
         style = self.resources.note('character-design', '凛', {'prompt': 'blue coat'}, project=self.project)
         self.review('character-overview', references=[{'kind': 'character-design', 'id': style}])

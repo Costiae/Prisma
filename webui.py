@@ -54,8 +54,11 @@ NODE_ROUTES = {
     '/api/scenario/production/publish': 'scenario_production_publish',
     '/api/asset-prompt': 'scenario_asset_prompt', '/api/scenario/background-prompt': 'scenario_background_prompt',
     '/api/speech/generate': 'speech_generate', '/api/script/preview': 'script_preview',
-    '/api/script/bind': 'script_bind', '/api/build': 'renpy_export',
+    '/api/script/bind': 'script_bind', '/api/script/review': 'script_review', '/api/build': 'renpy_export',
     '/api/images/generate': 'image_generate', '/api/images/install': 'image_install',
+    '/api/images/upscale': 'image_upscale',
+    '/api/images/palette-match': 'image_palette_match',
+    '/api/images/cel-pass': 'image_cel_pass',
     '/api/images/datasets': 'dataset_save', '/api/images/datasets/restore': 'dataset_restore',
     '/api/images/loras': 'lora_import', '/api/images/loras/prepare': 'lora_prepare',
     '/api/images/loras/export': 'lora_export', '/api/images/train': 'lora_train',
@@ -236,6 +239,9 @@ class Handler(BaseHTTPRequestHandler):
             return
         image_routes = {
             '/api/images/generate': self.server.images.generate,
+            '/api/images/upscale': self.server.images.upscale,
+            '/api/images/palette-match': self.server.images.palette_match,
+            '/api/images/cel-pass': self.server.images.cel_pass,
             '/api/images/online/models': self.server.images.image_api_models,
             '/api/images/online/credential': self.server.images.image_api_credential,
             '/api/images/install': self.server.images.provision,
@@ -246,12 +252,15 @@ class Handler(BaseHTTPRequestHandler):
             '/api/images/train': self.server.images.train,
             '/api/images/cancel': lambda data: self.server.images.jobs.cancel(require_text(data, 'id')),
             '/api/images/replay': lambda data: self.server.images.replay(require_text(data, 'id')),
+            '/api/images/recover-training': self.server.mcp.recover_training,
         }
         studio = self.server.mcp.workflow
         pipeline = self.server.mcp.pipeline
         editor = self.server.mcp.script_editor
         sdk = self.server.mcp.renpy_sdk
         projects = self.server.images.resources
+        agent_routes = {'/api/agent/run': 'agent_run', '/api/agent/inspect': 'agent_inspect',
+                        '/api/agent/clean': 'agent_clean'}
         routes = {'/api/draft': studio.draft, '/api/scenes': inspect, '/api/scenario/anchor': studio.anchor,
                   '/api/scenario/production/outline': self.server.mcp.production.outline,
                   '/api/scenario/production/generate': self.server.mcp.production.generate,
@@ -274,6 +283,7 @@ class Handler(BaseHTTPRequestHandler):
                   '/api/generation/log': studio.generation_log,
                   '/api/scenario/save': studio.save_documents,
                   '/api/script/preview': studio.preview_script,
+                  '/api/script/review': studio.review_script,
                   '/api/script/bind': studio.bind_script,
                   '/api/script/editor/open': editor.open, '/api/script/editor/save': editor.save,
                   '/api/script/editor/asset': editor.prepare_asset,
@@ -335,7 +345,8 @@ class Handler(BaseHTTPRequestHandler):
                   '/api/images/library/item': self.server.images.library_item,
                   '/api/images/library/refresh': self.server.images.refresh_library}
         is_mcp = self.path == '/mcp'
-        if not is_mcp and self.path != '/api/build' and self.path not in routes and self.path not in image_routes:
+        if (not is_mcp and self.path != '/api/build' and self.path not in routes
+                and self.path not in image_routes and self.path not in agent_routes):
             self.respond_json(404, {"error": "接口不存在。"})
             return
         if self.headers.get_content_type() != "application/json":
@@ -372,7 +383,9 @@ class Handler(BaseHTTPRequestHandler):
                 raise ValueError("请求须为 JSON 对象。")
             if data.get('project_id'):
                 projects.project_record(data['project_id'])
-            if self.path in image_routes:
+            if self.path in agent_routes:
+                self.respond_json(200, self.server.mcp.invoke(agent_routes[self.path], data))
+            elif self.path in image_routes:
                 payload = self.server.mcp.run_operation(NODE_ROUTES.get(self.path), data, image_routes[self.path])
                 self.respond_json(202 if 'state' in payload else 201, payload)
             elif self.path in routes:

@@ -5,6 +5,10 @@
 __pycache__/
 /web/editor-build/node_modules/
 
+# Local works are backed up separately. Never hide stray files at repository root.
+/works/
+/.ruff_cache/
+
 # Model artifacts are downloaded or trained locally.
 *.safetensors
 *.ckpt

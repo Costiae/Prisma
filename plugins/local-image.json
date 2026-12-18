@@ -37,6 +37,9 @@
         "operation": "image_install",
         "actions": [
           "lora_import",
+          "image_upscale",
+          "image_palette_match",
+          "image_cel_pass",
           "lora_prepare",
           "lora_export"
         ],

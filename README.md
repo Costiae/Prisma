@@ -4,6 +4,22 @@
 
 Prisma 将小说、剧本和素材整理成可运行的 Ren’Py 工程。可以先生成纯文字版，再制作或导入背景、立绘、CG、配音、BGM 和音效。在项目路线图中逐节点制作、审核和发布，已通过的产物会流入直接下游。
 
+## Agent 制作目录
+
+正式制作前运行 `python -B -m prisma_toolkit init works/my-novel`。后续在子命令前加 `--project works/my-novel`，草稿、审阅和试构建自动进入独立运行目录。用 `status`、`runs`、`inspect --untracked` 检查，`clean --dry-run` 只预览。作品目录不随工具仓库提交，请独立备份。[多步制作与清理](docs/storage-standard.md#agent-作品目录与清理)
+
+## 直接用文件试做一段
+
+Python 3.11+ 即可。独立工具包只用标准库，无需启动 Studio、建项目或安装模型。下面的短篇包含两场戏，可在没有历史素材的克隆里试跑。
+
+```sh
+python -m prisma_toolkit draft examples/crossing/raw.md build/v1.json --speakers examples/crossing/speakers.json
+python -m prisma_toolkit review build/v1.json > build/review.json
+python -m prisma_toolkit build build/v1.json build/crossing
+```
+
+编辑 Scenario 时保留台词 ID。运行 `python -m prisma_toolkit review build/v1.json --before build/review.json --changes-only` 查看受影响的台词。MCP 可用 `script_review`。需要追踪项目历史时，继续使用下方的工作区 CLI 或 Studio。[返工与演出对照](docs/scenario-and-cli.md#返工与演出对照)
+
 ## 快速开始
 
 在仓库根目录运行。WebUI、CLI 和 MCP 服务需要 Python 3.11 或更高版本，基础流程仅使用标准库。

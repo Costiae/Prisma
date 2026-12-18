@@ -16,12 +16,14 @@ import sys
 import tempfile
 import tarfile
 import threading
+import struct
 from time import monotonic
 import urllib.error
 import urllib.parse
 import urllib.request
 import zipfile
 
+import anime_upscale
 from image_jobs import INDEX_PROJECTION, Jobs, JOB_ID, now, write_json
 from image_library import ImageLibrary, KINDS, artifact_id, timestamp
 from api_providers import ApiProviders, api_request
@@ -190,6 +192,37 @@ def sha256_file(path):
         return hashlib.file_digest(stream, 'sha256').hexdigest()
 
 
+def safetensors_tensor_sha256(path):
+    dtype_names = {
+        'BOOL': 'bool', 'U8': 'uint8', 'I8': 'int8', 'I16': 'int16', 'I32': 'int32', 'I64': 'int64',
+        'F8_E4M3': 'float8_e4m3', 'F8_E4M3FN': 'float8_e4m3fn', 'F8_E5M2': 'float8_e5m2',
+        'F16': 'float16', 'BF16': 'bfloat16', 'F32': 'float32', 'F64': 'float64',
+    }
+    with path.open('rb') as stream:
+        header_length = struct.unpack('<Q', stream.read(8))[0]
+        header = json.loads(stream.read(header_length))
+        data_start = 8 + header_length
+        digest = hashlib.sha256()
+        for name in sorted(key for key in header if key != '__metadata__'):
+            tensor = header[name]
+            dtype = dtype_names.get(tensor['dtype'])
+            if dtype is None:
+                raise ValueError(f'不支持比较此 safetensors 数据类型：{tensor["dtype"]}')
+            digest.update(name.encode('utf-8'))
+            digest.update(dtype.encode('ascii'))
+            digest.update(json.dumps(tensor['shape'], separators=(',', ':')).encode('ascii'))
+            start, end = tensor['data_offsets']
+            stream.seek(data_start + start)
+            remaining = end - start
+            while remaining:
+                chunk = stream.read(min(4 * 1024 * 1024, remaining))
+                if not chunk:
+                    raise ValueError('safetensors 权重文件不完整。')
+                digest.update(chunk)
+                remaining -= len(chunk)
+        return digest.hexdigest()
+
+
 def fetch_file(job, url, target, *, sha256=None, limit, label):
     job.phase(label)
     target.parent.mkdir(parents=True, exist_ok=True)
@@ -339,7 +372,25 @@ class ImageToolkit:
             models.append(dict(id='anima', label=TRAINING_BASES['anima']['label'], name='anima-base',
                                resolution=512, available=bool(self.training_base('anima')),
                                trainer_available=bool(self.mflux_environment())))
+        elif self.windows:
+            ready = self.windows_anima_ready()
+            models.append(dict(id='anima', label=TRAINING_BASES['anima']['label'], name='anima-base',
+                               resolution=512, available=ready, trainer_available=ready))
         return models
+
+    def windows_anima_ready(self):
+        if not self.windows:
+            return False
+        try:
+            from anima_windows_training import _template_job
+            task, _ = _template_job(self)
+            settings = json.loads((task / 'settings.json').read_text(encoding='utf-8'))
+            trainer = self.tools / 'anima-trainflow-r1'
+            return ((trainer / 'python_embeded' / 'python.exe').is_file()
+                    and (trainer / 'environment.json').is_file()
+                    and all(Path(settings[key]).is_file() for key in ('dit_path', 'qwen_path', 'vae_path')))
+        except (OSError, ValueError, KeyError, TypeError):
+            return False
 
     def mflux_environment(self):
         parent = self.tools / 'mflux'
@@ -472,6 +523,16 @@ class ImageToolkit:
             links.append(('continues_from', 'lora', parent.get('id') if isinstance(parent, dict) else parent))
         if options.get('replay_of'):
             links.append(('replay_of', 'job', options['replay_of']))
+        if job_kind in ('upscale', 'palette_match', 'cel_pass'):
+            links.append(('derived_from', 'artifact', artifact_id(options['source_job'], 'images', options['source_name'])))
+        if job_kind == 'palette_match' and options['source_job'] != options['palette_job']:
+            links.append(('derived_from', 'artifact', artifact_id(options['palette_job'], 'images', options['palette_name'])))
+        if job_kind == 'generate' and options.get('pose_source'):
+            links.append(('derived_from', 'job', options['pose_source']))
+        if job_kind == 'generate' and options.get('reference_job'):
+            links.append(('derived_from', 'job', options['reference_job']))
+            if options.get('second_reference_job'):
+                links.append(('derived_from', 'job', options['second_reference_job']))
         if options.get('script_id'):
             links.append(('uses_script', 'script', options['script_id']))
         if job_kind == 'generate' and options.get('prompt'):
@@ -815,6 +876,7 @@ class ImageToolkit:
             'online': {'ready': bool(available), 'default': online_default,
                        'models': [model['id'] for model in online_models], 'metadata': online_models},
             'local': {'supported': self.windows, 'training_supported': self.training_supported,
+                      'anime_upscale': self.windows and (self.tools / anime_upscale.VERSION / anime_upscale.EXE).is_file(),
                       'engine': str(self.engine() or ''), 'model': str(self.base() or ''),
                       'trainer': str(trainer_path or ''), 'workspace': str(self.home),
                       'reference': str(self.reference),
@@ -1163,8 +1225,12 @@ class ImageToolkit:
             raise ValueError('当前本地出图工具无法加载这个 LoRA。')
         _, label, weight, family = item
         if family == 'anima':
-            ready = bool(self.apple_silicon and self.training_base('anima') and self.mflux_environment())
-            hint = '本地生成需要 Apple Silicon、Anima 底模与 MFlux。'
+            if self.windows:
+                ready = self.windows_anima_ready()
+                hint = '本地生成需要已安装的 Windows Anima TrainFlow 环境和 RTX 底模。'
+            else:
+                ready = bool(self.apple_silicon and self.training_base('anima') and self.mflux_environment())
+                hint = '本地生成需要 Apple Silicon、Anima 底模与 MFlux。'
         elif family == 'sdxl':
             ready = bool(self.apple_silicon and self.training_base('sdxl') and self.trainer())
             hint = '本地生成需要 Apple Silicon、SDXL 底模与 MPS 环境。'
@@ -1175,7 +1241,20 @@ class ImageToolkit:
         return {'id': ident, 'label': label, 'ready': ready, 'hint': '' if ready else hint,
                 'generation': {'mode': 'local', 'base_model': family, 'loras': [ident], 'weight': weight}}
 
+    def upscale(self, data):
+        return anime_upscale.upscale(self, data)
+
+    def palette_match(self, data, original=None):
+        from palette_match import palette_match
+        return palette_match(self, data, original)
+
+    def cel_pass(self, data, original=None):
+        from cel_pass import cel_pass
+        return cel_pass(self, data, original)
+
     def provision(self, data):
+        if data.get('target') == 'upscale':
+            return anime_upscale.install(self, data)
         target = choice(data.get('target'), ('inference', 'training'), '安装范围')
         model_id = choice(data.get('base_model', 'sd1'), tuple(TRAINING_BASES), '训练底模')
         if model_id in ('iris3b', 'anima') and not self.apple_silicon:
@@ -1481,6 +1560,12 @@ class ImageToolkit:
     def replay(self, ident):
         original = self.jobs.get(ident)
         options = original['options'].copy()
+        if original['kind'] == 'upscale':
+            return anime_upscale.upscale(self, options, original=original)
+        if original['kind'] == 'palette_match':
+            return self.palette_match(options, original=original)
+        if original['kind'] == 'cel_pass':
+            return self.cel_pass(options, original=original)
         if original['kind'] == 'generate':
             if options['mode'] == 'local':
                 variants = options['loras']
@@ -1538,6 +1623,26 @@ class ImageToolkit:
                     continue
                 data.setdefault(key, value)
         mode = choice(data.get('mode'), ('online', 'local'), '生成方式')
+        detail = 'detail_boxes' in data or 'detail_sigma' in data
+        pose = 'pose_source' in data or 'keep_top' in data or detail
+        tuning = ('reference_start', 'reference_strength', 'reference_layers')
+        panel = any(key in data for key in ('reference_job', 'second_reference_job', 'reference_mode', *tuning))
+        attention = choice(data.get('reference_mode', 'panel'), ('panel', 'attention'), '参考方式') == 'attention'
+        if attention and 'second_reference_job' in data:
+            raise ValueError('独立参考只允许一张参考图。')
+        if not attention and any(key in data for key in tuning):
+            raise ValueError('仅独立参考可以设置参考起点、强度与层范围。')
+        if pose and panel:
+            raise ValueError('请在固定上部换姿和同画布参考中选择一种。')
+        if (pose or panel) and (not self.windows or mode != 'local' or data.get('hires') or data.get('weights') is not None):
+            raise ValueError('参考图仅用于 Windows Anima 单图生成，请关闭二次细化及权重对比。')
+        hires = data.get('hires', False)
+        if not isinstance(hires, bool) or (hires and (mode != 'local' or not self.windows)):
+            raise ValueError('hires 是仅适用于 Windows 本地 Anima 的布尔开关。')
+        if 'hires_sigma' in data and not hires:
+            raise ValueError('设置二次采样起始噪声前，请先启用 1.5 倍细化。')
+        if data.get('weights') is not None and mode != 'local':
+            raise ValueError('LoRA 权重对比只用于本地生成。')
         prompt = string(data.get('prompt'), '提示词', 4000)
         count = number(data.get('count', 1), '生成张数', 1, 4, integer=True)
         options = dict(mode=mode, prompt=prompt, count=count)
@@ -1623,6 +1728,91 @@ class ImageToolkit:
                 family = 'sd1'
         elif data.get('base_model') is not None and data['base_model'] != family:
             raise ValueError('所选 LoRA 与本地底模不属于同一模型系列。')
+        if (pose or panel) and family != 'anima':
+            raise ValueError('参考图仅适用于 Windows 本地 Anima。')
+        if hires and family != 'anima':
+            raise ValueError('二次细化仅适用于 Windows 本地 Anima。')
+        if data.get('weights') is not None and not (family == 'anima' and self.windows):
+            raise ValueError('权重对比目前只适用于 Windows 上的 Anima LoRA。')
+        if family == 'anima' and self.windows:
+            if len(ids) != 1:
+                raise ValueError('Windows Anima 权重对比目前一次选择一个 LoRA。')
+            if count != 1:
+                raise ValueError('Windows Anima 权重对比每档生成一张；请将张数设为 1。')
+            if data.get('weights') is None:
+                weights = [number(data.get('weight', 1.0), 'LoRA 权重', 0.05, 1.5)]
+            else:
+                raw_weights = data['weights']
+                if (not isinstance(raw_weights, list) or not 1 <= len(raw_weights) <= 6
+                        or any(type(value) not in (int, float) or not 0 <= value <= 1.5
+                               for value in raw_weights)):
+                    raise ValueError('Windows Anima 对比权重须为 1 到 6 个 0 至 1.5 之间的数字。')
+                weights = [float(value) for value in raw_weights]
+                if len(set(weights)) != len(weights):
+                    raise ValueError('Windows Anima 对比权重不能重复。')
+            width = number(data.get('width', 320), '宽度', 256, 1536, integer=True)
+            height = number(data.get('height', 480), '高度', 256, 1536, integer=True)
+            if width % 16 or height % 16 or width * height > 640 * 960:
+                raise ValueError('Windows Anima 宽高须为 16 的倍数，且总像素不超过 640×960。')
+            ident = ids[0]
+            path, label, _, _ = found.get(ident, (None, '底模', None, 'anima'))
+            options.update(model=TRAINING_BASES['anima']['model'], base_model='anima',
+                           base_model_name=TRAINING_BASES['anima']['label'], resolution=512,
+                           family='anima', negative=negative, width=width, height=height, seed=seed,
+                           steps=number(data.get('steps', 30), '采样步数', 1, 60, integer=True),
+                           cfg=number(data.get('cfg', 4.0), 'CFG', 1, 15),
+                           sampler=choice(data.get('sampler', 'er_sde' if hires or pose or panel else 'euler'), ANIMA_SAMPLERS, '采样器'),
+                           loras=[dict(id=ident, label=label, weight=weights[0] if path else None)],
+                           comparison_weights=weights)
+            if hires:
+                if options['sampler'] != 'er_sde' or width % 32 or height % 32:
+                    raise ValueError('1.5 倍细化需要 ER-SDE 采样器，底图宽高须为 32 的倍数。')
+                options['hires'] = True
+                options['hires_sigma'] = number(data.get('hires_sigma', 0.4), '二次采样起始噪声', 0.01, 1)
+            if pose or panel:
+                key = 'pose_source' if pose else 'reference_job'
+                if options['sampler'] != 'er_sde' or not isinstance(data.get(key), str):
+                    raise ValueError('参考图需要 ER-SDE 和原图任务 ID。')
+                keys = [key]
+                if 'second_reference_job' in data:
+                    if not isinstance(data['second_reference_job'], str) or data['second_reference_job'] == data[key]:
+                        raise ValueError('请指定不同的第二张参考图任务 ID。')
+                    keys.append('second_reference_job')
+                for ref_key in keys:
+                    ref = self.jobs.get(data[ref_key])
+                    if (ref['state'] != 'done' or ref['kind'] not in ('generate', 'palette_match', 'cel_pass') or len(ref['images']) != 1
+                            or ref['options'].get('project_id') != data.get('project_id')):
+                        raise ValueError('请选择同一项目中已完成且只有一张图片的生成任务。')
+                    options[ref_key] = ref['id']
+                if detail:
+                    boxes = data.get('detail_boxes')
+                    if ('keep_top' in data or not isinstance(boxes, list) or not 1 <= len(boxes) <= 4):
+                        raise ValueError('局部细化需要 1 至 4 个区域，不能同时固定顶部。')
+                    for box in boxes:
+                        if not isinstance(box, list) or len(box) != 4 or any(type(v) is not int for v in box):
+                            raise ValueError('每个区域为整数 [x, y, 宽, 高]。')
+                        x, y, w, h = box
+                        if min(x, y) < 0 or min(w, h) < 16 or x + w > width or y + h > height:
+                            raise ValueError('每个区域须位于画布内，宽高至少为 16。')
+                    options['detail_boxes'] = boxes
+                    options['detail_sigma'] = number(data.get('detail_sigma', 0.32), '局部细化起始噪声', 0.01, 1)
+                elif pose:
+                    options['keep_top'] = number(data.get('keep_top'), '上部保留高度', 32, height - 64, integer=True)
+                elif attention:
+                    options['reference_mode'] = 'attention'
+                    options['reference_start'] = number(data.get('reference_start', 0.20), '参考起点', 0, 0.8)
+                    options['reference_strength'] = number(data.get('reference_strength', 1.0), '参考强度', 0, 1)
+                    options['reference_layers'] = choice(data.get('reference_layers', 'wide'), ('wide', 'middle'), '参考层范围')
+                else:
+                    # Target portrait aspect is about 2:3. Leave room for a full reference column.
+                    panel_width = max(128, round(height * 2 / 3 / 16) * 16)
+                    if (width + panel_width) * height > 640 * 960:
+                        raise ValueError('参考栏和输出合计超过像素上限，请试 448×640 或 896×480。')
+                    options['reference_width'] = panel_width
+            from anima_windows_sampling import start_anima_windows_sampling
+            return queue(start_anima_windows_sampling(
+                self, options, lora_path=path, lora_id=ident, lora_label=label,
+                weights=weights, original=original))
         if family == 'anima':
             trainer, model = self.mflux_environment(), self.training_base('anima')
             if not self.apple_silicon or not trainer or not model:
@@ -2022,6 +2212,9 @@ class ImageToolkit:
             requested_model = 'sd1'
         model_id = choice(requested_model, tuple(TRAINING_BASES), '训练底模')
         profile = TRAINING_BASES[model_id]
+        if model_id == 'anima' and self.windows:
+            from anima_windows_training import start_anima_windows_training
+            return start_anima_windows_training(self, data, original=original)
         if model_id in ('iris3b', 'anima'):
             trainer, model = self.mflux_environment(), self.training_base(model_id)
             if not self.apple_silicon:
@@ -2484,6 +2677,133 @@ class ImageToolkit:
                          error=None)
         if loss_plot.is_file() and under(output, loss_plot):
             recovered['loss_plot'] = self.identity(loss_plot)
+        write_json(record_dir / 'job.json', recovered)
+        self.index_job(record_dir, recovered)
+        return recovered
+
+    def cleanup_anima_training_duplicates(self, record_dir, record):
+        options = record.get('options', {})
+        checkpoints = record.get('checkpoints', [])
+        if options.get('base_model') != 'anima' or not record.get('recovered_output') or not checkpoints:
+            raise ValueError('此任务没有可整理的已恢复 Anima 权重。')
+        if record.get('intermediate_cleanup'):
+            return record
+
+        checkpoint = checkpoints[0]
+        final = child_file(record_dir / 'checkpoints', checkpoint['name'])
+        final_tensor_hash = safetensors_tensor_sha256(final)
+        artifacts_root = (record_dir / 'artifacts').resolve()
+        removed = []
+        for attempt in record.get('attempts', []):
+            output_value = attempt.get('output_dir')
+            if not output_value:
+                continue
+            output = Path(output_value).resolve()
+            if not output.is_relative_to(artifacts_root) or not output.is_dir():
+                continue
+            for candidate in output.glob('*.safetensors'):
+                resolved = candidate.resolve()
+                if (not candidate.is_file() or not resolved.is_relative_to(output)
+                        or resolved == final.resolve()):
+                    continue
+                if safetensors_tensor_sha256(candidate) != final_tensor_hash:
+                    continue
+                removed.append(dict(
+                    path=candidate.relative_to(record_dir).as_posix(),
+                    sha256=sha256_file(candidate),
+                ))
+                candidate.unlink()
+
+        cleanup = {
+            'completed_at': now(),
+            'result': 'completed',
+            'removed': removed,
+            'preserved_checkpoint_id': checkpoint['id'],
+            'tensor_sha256': final_tensor_hash,
+        }
+        recovered = dict(record, intermediate_cleanup=cleanup)
+        with (record_dir / 'job.log').open('a', encoding='utf-8') as stream:
+            stream.write(f'[{cleanup["completed_at"]}] Removed {len(removed)} tensor-identical Anima training output duplicate(s).\n')
+        write_json(record_dir / 'job.json', recovered)
+        self.index_job(record_dir, recovered)
+        return recovered
+
+    def recover_training(self, ident):
+        record_dir = self.jobs.directory(ident)
+        record = self.jobs.get(ident)
+        options = record.get('options', {})
+        model = options.get('base_model')
+        if record.get('state') == 'done':
+            if model == 'anima' and record.get('recovered_output'):
+                return self.cleanup_anima_training_duplicates(record_dir, record)
+            return record
+        if record.get('kind') != 'train':
+            raise ValueError('只支持恢复 LoRA 训练任务。')
+        if model == 'iris3b':
+            return self.recover_iris_training(ident)
+        if model != 'anima':
+            raise ValueError('当前只支持恢复 Anima 与 Iris-3B 的训练任务。')
+        if record.get('state') not in ('failed', 'interrupted'):
+            raise ValueError('该 Anima 训练任务当前状态不适合恢复。')
+
+        expected_steps = int(options.get('requested_steps') or options['steps'])
+        log_path = record_dir / 'job.log'
+        log = log_path.read_text(encoding='utf-8', errors='replace') if log_path.is_file() else ''
+        if f'{expected_steps}/{expected_steps}' not in log or 'model saved.' not in log:
+            raise ValueError('训练日志没有记录完整步数和权重保存，不能将任务标记为完成。')
+
+        checkpoint_dir = record_dir / 'checkpoints'
+        checkpoint_dir.mkdir(parents=True, exist_ok=True)
+        final_files = [path for path in checkpoint_dir.glob('*.safetensors')
+                       if path.is_file() and not re.search(r'-step\d+(?:\D|$)', path.stem, re.IGNORECASE)]
+        if not final_files:
+            candidates = []
+            for attempt in record.get('attempts', []):
+                output_value = attempt.get('output_dir')
+                if not output_value:
+                    continue
+                output = Path(output_value).resolve()
+                if not output.is_relative_to((record_dir / 'artifacts').resolve()) or not output.is_dir():
+                    continue
+                candidates.extend(path for path in output.glob('*.safetensors')
+                                  if path.is_file() and not re.search(
+                                      r'-step\d+(?:\D|$)', path.stem, re.IGNORECASE))
+            if len(candidates) != 1:
+                raise ValueError('没有找到唯一的最终 Anima LoRA 权重文件。')
+            source = candidates[0]
+            if source.stat().st_size <= 8:
+                raise ValueError('最终 Anima LoRA 权重文件为空或不完整。')
+            target = checkpoint_dir / source.name
+            if target.exists():
+                raise ValueError('恢复目标文件已存在，拒绝覆盖。')
+            shutil.copy2(source, target)
+            final_files = [target]
+        if len(final_files) != 1 or final_files[0].stat().st_size <= 8:
+            raise ValueError('任务目录中没有唯一且有效的最终 Anima LoRA 权重。')
+
+        final = final_files[0]
+        checkpoint = dict(
+            name=final.name,
+            label=f'{options["name"]} · final',
+            id=f'{ident}:{final.stem}',
+            sha256=sha256_file(final),
+        )
+        recovered = dict(
+            record,
+            state='done',
+            phase='已完成（恢复权重登记）',
+            ended=record.get('ended') or now(),
+            checkpoints=[checkpoint],
+            images=record.get('images', []),
+            error=None,
+            recovered_output=True,
+            recovery={
+                'method': 'registered_saved_anima_checkpoint',
+                'registered_at': now(),
+                'checkpoint_sha256': checkpoint['sha256'],
+                'reason': '训练完整并已保存权重；失败发生在训练后的产物登记阶段。',
+            },
+        )
         write_json(record_dir / 'job.json', recovered)
         self.index_job(record_dir, recovered)
         return recovered

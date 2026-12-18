@@ -1065,11 +1065,23 @@
             <label>本地底模<select id="image-base-model"><option value="anima">Anima Base · MLX</option></select></label>
             <label>同 seed 对照<select id="image-compare"><option value="none">关闭</option></select></label>
             <label>LoRA 权重<input id="image-weight" type="number" min="0.05" max="1.5" step="0.01" value="0.35"></label>
-            <label>分辨率<select id="image-local-size"><option value="512x896">512 × 896 · 立绘</option><option value="832x1216">832 × 1216 · Anima 立绘</option><option value="896x512">896 × 512 · 横图</option><option value="512x512">512 × 512 · 方图</option><option value="768x768">768 × 768 · 方图</option><option value="1024x1024">1024 × 1024 · 高质量方图</option></select></label>
+            <label>分辨率<select id="image-local-size"><option value="512x896">512 × 896 · 立绘</option><option value="352x672">352 × 672</option><option value="512x608">512 × 608</option><option value="448x640">448 × 640</option><option value="896x480">896 × 480</option><option value="640x928">640 × 928 · Anima</option><option value="832x1216">832 × 1216 · Anima 立绘</option><option value="896x512">896 × 512 · 横图</option><option value="512x512">512 × 512 · 方图</option><option value="768x768">768 × 768 · 方图</option><option value="1024x1024">1024 × 1024 · 高质量方图</option></select></label>
             <label>Seed<input id="image-seed" type="number" min="0" max="2147483644" step="1" placeholder="随机"></label>
             <label>采样器<select id="image-sampler"><option value="euler_a">Euler a</option><option value="euler">Euler</option><option value="dpm++2m">DPM++ 2M</option><option value="er_sde">Anima ER SDE</option></select></label>
             <label>采样步数<input id="image-steps" type="number" min="1" max="60" value="20" required></label>
             <label>CFG<input id="image-cfg" type="number" min="1" max="15" step="0.1" value="6.5" required></label>
+            <label id="image-hires-row" hidden><input id="image-hires" type="checkbox">1.5 倍细化（ER-SDE 加 8 步）</label>
+            <label id="image-hires-sigma-row" hidden>二次采样起始噪声<input id="image-hires-sigma" type="number" min="0.01" max="1" step="any" value="0.4" disabled required></label>
+            <label id="image-pose-source-row" hidden>换姿或局部细化源图任务 ID<input id="image-pose-source" type="text" pattern="[a-f0-9]{16}" disabled></label>
+            <label id="image-reference-job-row" hidden>参考图任务 ID（实验）<input id="image-reference-job" type="text" pattern="[a-f0-9]{16}" disabled></label>
+            <label id="image-reference-mode-row" hidden>参考方式<select id="image-reference-mode" disabled><option value="panel">同画布参考</option><option value="attention">独立参考（单图）</option></select></label>
+            <label id="image-reference-start-row" hidden>前段跳过比例（0–0.8）<input id="image-reference-start" type="number" min="0" max="0.8" step="0.01" value="0.20" disabled required></label>
+            <label id="image-reference-strength-row" hidden>参考强度（0–1）<input id="image-reference-strength" type="number" min="0" max="1" step="0.01" value="1" disabled required></label>
+            <label id="image-reference-layers-row" hidden>参考层范围<select id="image-reference-layers" disabled><option value="wide">第 3 至 22 层</option><option value="middle">第 9 至 16 层</option></select></label>
+            <label id="image-second-reference-row" hidden>第二参考任务 ID（可选，置于左下）<input id="image-second-reference" type="text" pattern="[a-f0-9]{16}" disabled></label>
+            <label id="image-detail-row" hidden>局部细化区域（可选，每行 x,y,宽,高）<textarea id="image-detail" rows="2" placeholder="120,160,64,48" disabled></textarea></label>
+            <label id="image-detail-sigma-row" hidden>局部细化起始噪声<input id="image-detail-sigma" type="number" min="0.01" max="1" step="0.01" value="0.32" disabled required></label>
+            <label id="image-keep-top-row" hidden>保留顶部像素高度<input id="image-keep-top" type="number" min="32" step="1" disabled required></label>
             <button id="image-export-lora" class="studio-wide" type="button" disabled>导出所选 LoRA 与训练资料</button>
             <button id="image-r2r3" class="studio-wide" type="button" hidden>套用 R2 / R3 对照配置</button>
           </fieldset>
@@ -1086,7 +1098,7 @@
         </form>
 
         <section id="image-results" class="image-card" aria-labelledby="image-result-title">
-          <div class="panel-head"><h2 id="image-result-title"><svg class="ui-icon" aria-hidden="true" focusable="false"><use href="#icon-history"></use></svg>候选与任务</h2><button id="image-reuse" type="button" hidden>复用生成参数</button><button id="image-replay" type="button" hidden>复跑本地任务</button><button id="image-cancel" type="button" hidden>取消任务</button></div>
+          <div class="panel-head"><h2 id="image-result-title"><svg class="ui-icon" aria-hidden="true" focusable="false"><use href="#icon-history"></use></svg>候选与任务</h2><button id="image-reuse" type="button" hidden>复用生成参数</button><button id="image-replay" type="button" hidden>复跑本地任务</button><button id="image-recover-training" type="button" hidden>登记已保存权重</button><button id="image-cancel" type="button" hidden>取消任务</button></div>
           <label class="studio-field">任务记录<select id="image-history"><option value="">暂无任务</option></select></label>
           <p id="image-phase" class="hint">生成或训练完成后，可在这里查看产物。</p>
           <progress id="image-progress" max="100" aria-label="当前任务进度" hidden></progress>
@@ -1130,13 +1142,15 @@
             </select></label>
             <div class="studio-actions">
               <button id="image-install" type="button" disabled>拉取推理工具与底模</button>
+              <button id="image-install-upscale" type="button" hidden disabled>安装动漫超分</button>
+              <label id="image-upscale-gpu-row" hidden>超分 Vulkan GPU<input id="image-upscale-gpu" type="number" min="0" max="31" step="1" placeholder="自动"></label>
               <button id="image-install-train" type="button" disabled>拉取所选 LoRA 工具链</button>
             </div>
             <p class="hint">训练底模可选 SD 1.x、SDXL、Iris-3B 或 Apple Silicon / MLX 上的 Anima Base 动漫模型。Anima LoRA 与 ComfyUI 兼容，模型和衍生权重仅限非商业用途；任务会记录模型修订、文件哈希、训练参数和产物。</p>
           </section>
           <form id="image-train-form" class="image-card">
             <h3>训练新 LoRA</h3>
-            <p id="image-train-hint" class="hint">基于所选底模独立训练。SD 1.x 使用 512 分辨率；SDXL 使用 1024 分辨率；Anima 使用 Apple MLX 在 512 分辨率训练，可直接在本机预览。</p>
+            <p id="image-train-hint" class="hint">基于所选底模独立训练。Windows CUDA 上的 Anima 可选择 320 或 512 最大边长；512 保留更多脸部细节并增加显存占用。</p>
             <div class="studio-grid">
               <label class="studio-wide">已保存数据集<select id="image-train-dataset" required><option value="">先保存数据集</option></select></label>
               <label class="studio-wide">训练底模<select id="image-train-base" required><option value="">先安装训练底模</option></select></label>
@@ -1144,6 +1158,7 @@
               <label class="studio-wide">输出名称<input id="image-train-name" maxlength="48" required pattern="[A-Za-z0-9][A-Za-z0-9_\-]{0,47}" placeholder="prisma_style_next"></label>
               <label>训练步数<input id="image-train-steps" type="number" min="1" max="5000" value="200" required></label>
               <label>每隔多少步保存<input id="image-train-save" type="number" min="1" max="5000" value="100" required></label>
+              <label hidden>训练图片最大边长<select id="image-train-resolution"><option value="320">320 · 低显存</option><option value="512">512 · 保留更多细节</option><option value="768">768 · 高细节</option></select></label>
               <label>Rank<input id="image-train-rank" type="number" min="2" max="64" value="4" required></label>
               <label>学习率<input id="image-train-lr" type="number" min="0.000001" max="0.001" step="0.000001" value="0.000100" required></label>
               <label>每张重复次数<input id="image-train-repeats" type="number" min="1" max="50" value="10" required></label>

@@ -14,6 +14,52 @@
 
 Git 仓库的 `build/` 用于临时测试、截图和预览。历史文件进入正式资源库时须经过显式导入。外部共享底模由本机配置解析，持久记录保存模型标识、修订及已知校验值。
 
+## Agent 作品目录与清理
+
+作品根目录与工具仓库分开。未接入 Studio 的作品可放在任意新的空目录。受工作区限制时，仓库内的 `works/<作品名>/` 用于真实作品，`build/<试验名>/` 只做试跑。两者都被 Git 忽略，真实作品需单独备份。不要把已有 Studio 数据库或源码目录直接初始化成作品。
+
+| 相对作品根目录 | 归属与保留策略 |
+| --- | --- |
+| `source/`、`references/` | 用户原文与参考资料，按只读输入对待。换稿保留旧版。 |
+| `scenario/`、`direction/`、`assets/` | 正式稿、演出与采用素材。确认后复制到有版本的路径，不直接依赖临时文件。 |
+| `game/`、`exports/` | 正式游戏源码与交付包。试构建留在本次候选目录。 |
+| `.prisma/project.json` | 本作品身份的权威记录。 |
+| `.prisma/decisions/`、`.prisma/history/` | 已确认决策、历史和清理回执。清理回执记录计划、实际删除项与结果。 |
+| `.prisma/runs/<id>/manifest.json` | 本次运行的权威记录。含起止时间、状态、输入、步骤选项、产物大小和 SHA-256。 |
+| 运行内的 `scripts/`、`logs/`、`review/`、`candidates/` | 保留复跑脚本、脱敏日志、审阅基线、候选稿及素材。普通清理不会删除。 |
+| 运行内的 `intermediate/` | 工作副本，仅在核对结果后用 `clean --intermediate` 显式加入清理范围。 |
+| 运行内的 `tmp/`、`cache/` | 临时文件与可重建缓存。关闭任务后可以预览回收。模型、底模和可复用环境仍由本机统一管理。 |
+
+### CLI
+
+独立 Toolkit 只依赖标准库。下面从空目录完成草稿、审阅和试构建，示例为 PowerShell。常规单步调用可省略 `start`、`--run` 和 `finish`，工具会自动创建、关闭本次运行。指定 `--project` 时，draft 和 build 的可选输出名相对于本次 candidates，禁止覆盖或越界。review 默认保存为 review/review.json。再次返工使用新运行。未指定项目时保留原有自由文件模式，其路径由调用者负责。
+
+```powershell
+$project = 'build/agent-demo'
+python -B -m prisma_toolkit init $project
+$r = python -B -m prisma_toolkit --project $project start | ConvertFrom-Json
+$session = @('--project', $project, '--run', $r.id)
+$draft = python -B -m prisma_toolkit @session draft examples/crossing/raw.md --speakers examples/crossing/speakers.json | ConvertFrom-Json
+python -B -m prisma_toolkit @session review $draft.output
+python -B -m prisma_toolkit @session build $draft.output
+python -B -m prisma_toolkit --project $project finish $r.id
+python -B -m prisma_toolkit --project $project status
+python -B -m prisma_toolkit --project $project runs
+python -B -m prisma_toolkit --project $project inspect --untracked
+python -B -m prisma_toolkit --project $project clean --dry-run
+```
+
+外部程序使用 start 返回的 cwd 和 env。以 Python 为例，传入 `cwd=run["cwd"], env={**os.environ, **run["env"]}`，并按工具需要过滤凭据。只给子进程设置环境。返回值指定项目、运行 ID、系统临时目录、XDG 缓存和 Python 字节码策略。工具有独立的输出或缓存选项时须另行指定。模型与第三方服务不会自动受这些变量约束。记录外部工具版本、参数、输入哈希和选用结果到本次 logs，避免记录密钥。外部程序读取的项目文件用 `start --input <相对路径>` 登记，可重复。Toolkit 自己使用的文件自动登记。项目外输入只记文件名和摘要，复跑时需提供原件。
+
+等全部子进程退出后执行 finish。失败用 `finish <id> --failed`。崩溃后先用 runs 核对活动任务，确认没有写入者再关闭。start 至 finish 以大小与修改时间比较本作品内运行区以外的文件，`outside_run` 包括对正式稿的正常修改，需结合任务核对。其他运行、Git 内部、清理回执、项目外路径不在此比较范围。`inspect <id>` 查看单次记录，`inspect --untracked` 列出未归类文件、链接和结束后被改写的运行产物。文件系统写入权限仍由宿主控制。
+
+### 清理、备份和迁移
+
+- clean 默认只预览。核对 files、bytes、kept 后，在相同选项下使用 `clean --apply <token>`。有未关闭的运行时拒绝执行。执行前重算计划，并逐文件检查摘要。保留被登记引用、被改动、未登记、已回收后重建的同路径文件，以及链接和特殊文件。仅删除清单中的文件，保留目录和记录。不会跟随符号链接或 Windows 重解析点。外部程序在运行结束后不应继续改写该目录。
+- 这里的引用检查限于 Agent 清单内的路径。外部程序、任意脚本或 Studio 可能持有额外依赖，必须显式登记或将文件复制到持久目录。正式工程和发布版本不得直接依赖运行中的 tmp、cache 或 intermediate。切勿直接清空 `build/`，历史试作可能仍有本机引用。
+- 在全部任务停止后备份整个作品目录，包含隐藏的 `.prisma/`、仍在使用的输入和历史。恢复到新的空路径后检查 status 和 inspect。文件清单使用版本 1、UTC、稳定 ID 和相对路径。写入先暂存再替换，未识别版本拒绝加载。迁移旧目录时先清点和备份，再按用途复制、核对摘要并检查引用，旧版 Studio 资源通过显式导入登记。工具不会自动重排既有文件。
+- Studio 的 Agent 目录位于工作区的 `agent-projects/<project_id>/`，随工作区备份。Studio 的正式内容仍由原有版本和资源清单管理。MCP 的 `agent_run` 支持 init、start、finish，`agent_inspect` 支持 status、runs、inspect 与 run_id，`agent_clean` 用 apply 接收预览令牌。对应 HTTP POST 入口为 `/api/agent/run`、`/api/agent/inspect`、`/api/agent/clean`。它们只接受现有 Studio 项目 ID，不能传入任意本机根路径。独立 CLI 使用相同目录时读取同一份运行记录。
+
 ## 清单格式和引用
 
 - 新清单使用 UTF-8 JSON。记录明确声明 `kind`、`schema_version`、稳定 `id` 和 UTC 时间。属于项目的记录写入 `project_id`。为同一资源新增版本时，记录该版本的 `revision`，需要追溯时记录父版本。

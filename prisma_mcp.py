@@ -13,11 +13,11 @@ from urllib.parse import quote
 from image_toolkit import IMAGE_TYPES, ONLINE_SIZES, SAMPLERS
 from image_library import KINDS
 from lora_export import save_export
-from pipeline_nodes import REFERENCE_KINDS
 from pipeline_plugins import PluginManager
 from pipeline_workflow import PipelineWorkflow
 from plugins.local_portrait import LocalPortrait, NODE as LOCAL_PORTRAIT
 from plugins.portrait_workflow import PortraitWorkflow
+from prisma_toolkit.workspace import Work, child
 from prisma_workflow import StudioWorkflow, inspect, make_archive
 from production_media import ProductionMedia
 from production_images import ProductionImages
@@ -130,6 +130,16 @@ class PrismaMCP:
         self.exports = images.home / 'exports'
         self.tools = {}
         tool = self.register
+        tool('agent_run', 'Initialize Agent storage or start/finish a run in this project. '
+             'Start returns isolated directories and environment for external tools.',
+             self.agent_run, {'project_id': JOB, 'action': enum('init', 'start', 'finish'), 'run_id': JOB,
+                              'inputs': schema('array', items=TEXT), 'failed': BOOL}, ('project_id', 'action'))
+        tool('agent_inspect', 'Show storage use, runs, untracked files or a single Agent run manifest.',
+             self.agent_inspect, {'project_id': JOB, 'mode': enum('status', 'runs', 'inspect'), 'run_id': JOB},
+             ('project_id',), read_only=True)
+        tool('agent_clean', 'Preview disposable Agent files. Only apply with an unchanged preview token.',
+             self.agent_clean, {'project_id': JOB, 'apply': TEXT, 'intermediate': BOOL},
+             ('project_id',), destructive=True)
         tool('scenario_production_outline', 'List source chapter ranges and accepted production parameters.',
              self.production.outline, {'project_id': JOB}, ('project_id',), read_only=True)
         tool('scenario_chapter_brief', 'Extract scene evidence or save edited summaries against an approved Scenario.',
@@ -157,6 +167,7 @@ class PrismaMCP:
              self.production.save_defaults, {'project_id': JOB, 'id': TEXT}, ('project_id', 'id'))
         tool('scenario_draft', 'Turn raw script text into a Scenario JSON object with stable line IDs and original line references. For a project, use its global text LLM settings unless the Scenario task override is enabled.',
              self.workflow.draft, {'raw': TEXT, 'speakers': OBJECT, 'heading': TEXT, 'line_ids': BOOL,
+                                   'previous': schema('object', description='Prior Scenario for matching lines in rules mode.'),
                                   'project_id': JOB, 'config': PROJECT_CONFIG,
                                   'mode': enum('rules', 'openai-compatible'), 'parameters': OBJECT,
                                   'run_id': TEXT,
@@ -252,6 +263,10 @@ class PrismaMCP:
              self.workflow.background_prompt, {'project_id': JOB, 'id': TEXT}, ('project_id', 'id'))
         tool('script_preview', 'Compile Ren’Py in memory with scene, dialogue and asset mappings.',
              self.workflow.preview_script, SCRIPT_INPUT, ('scenario',), read_only=True)
+        tool('script_review', 'Inspect the linear stage timeline and stale voices. Supply project_id or scenario. '
+             'Compare with before_revision or a full prior review. Use changes_only for a compact diff.',
+             self.workflow.review_script, {**SCRIPT_INPUT, 'before_revision': TEXT, 'before': OBJECT,
+                                           'changes_only': BOOL}, read_only=True)
         tool('script_bind', 'Insert or replace one cue on a specific line and return the regenerated Ren’Py script.',
              self.workflow.bind_script, {**SCRIPT_INPUT, 'scene': TEXT, 'index': INT, 'line_id': TEXT,
                                          'cue': OBJECT, 'replace': INT}, ('scenario', 'scene', 'index', 'cue'))
@@ -430,7 +445,7 @@ class PrismaMCP:
              images.import_workspace_asset, {'name': TEXT, 'data': TEXT, 'artifact': IMAGE_ASSET, 'library_id': TEXT,
                                               'project_id': JOB})
         tool('image_install', 'Download and validate missing local components. Inference installs the Windows Vulkan engine and SD 1.x base; training installs the CUDA or Apple MPS environment and selected SD 1.x or Animagine XL 4.0 anime SDXL base. On Apple Silicon, iris3b or anima installs MFlux and Apple MLX with the selected model snapshot for local LoRA training. Anima Base is anime-specific; its model and derivatives are limited to non-commercial use.',
-             images.provision, {'target': enum('inference', 'training'), 'base_model': enum('sd1', 'sdxl', 'iris3b', 'anima'),
+             images.provision, {'target': enum('inference', 'training', 'upscale'), 'base_model': enum('sd1', 'sdxl', 'iris3b', 'anima'),
                                 'project_id': JOB},
              ('target',), open_world=True)
         tool('dataset_source', 'List reference images and existing captions. Use source reference for the directory configured at startup.',
@@ -451,12 +466,13 @@ class PrismaMCP:
              images.prepare_lora, {'id': TEXT, 'project_id': JOB}, ('id',), read_only=True)
         tool('lora_export', 'Export selected LoRA IDs and their saved training datasets and records as a portable Prisma workspace ZIP. Base model dependencies are recorded in the manifest.',
              self.lora_export, {'loras': schema('array', items=TEXT, minItems=1), 'project_id': JOB}, ('loras',))
-        tool('lora_train', 'Train an SD 1.x, SDXL, Apple Silicon Iris-3B, or anime-specific Anima Base LoRA on a saved dataset. Set parent_lora to continue a compatible SD 1.x or SDXL LoRA from its existing weights. Iris and Anima use MFlux on Apple MLX at 512 px with gradient checkpointing; Anima writes ComfyUI-compatible LoRA weights. Anima and its derivatives are limited to non-commercial use. Check image_job for checkpoints and provenance.',
+        tool('lora_train', 'Train an SD 1.x, SDXL, Apple Silicon Iris-3B, or anime-specific Anima Base LoRA on a saved dataset. On Windows CUDA, Anima uses the installed RTX-compatible TrainFlow and accepts resolution_max_side 320, 512, or 768; on Apple Silicon, it uses MFlux/MLX. Set parent_lora to continue a compatible SD 1.x or SDXL LoRA. Anima and its derivatives are limited to non-commercial use. Check image_job for checkpoints and provenance.',
              images.train, {'dataset': JOB, 'name': TEXT, 'base_model': enum('sd1', 'sdxl', 'iris3b', 'anima'),
                             'steps': INT, 'save_every': INT, 'rank': INT,
                             'lr': schema('number'), 'repeats': INT, 'seed': INT,
+                            'resolution_max_side': INT,
                             'parent_lora': TEXT, 'project_id': JOB}, ('dataset', 'name'))
-        tool('image_generate', 'Queue local inference or an online API call. Online sends the prompt and uses account quota. Locally, use base_model anima, sdxl, or sd1 to choose a base without a LoRA; use [""] for the selected base or two compatible LoRA IDs for matched seeds. Anima runs with Apple MLX and accepts er_sde or euler sampling.',
+        tool('image_generate', 'Queue local inference or an online API call. Online sends the prompt and uses account quota. Locally, use base_model anima, sdxl, or sd1 to choose a base without a LoRA; use [""] for the selected base or two compatible LoRA IDs for matched seeds. Anima runs with Apple MLX or Windows TrainFlow; Windows TrainFlow accepts weights for a same-seed Anima LoRA comparison.',
              images.generate, {'mode': enum('local', 'online'), 'prompt': TEXT, 'count': INT,
                                'size': enum(*ONLINE_SIZES),
                                'model_override': row({'provider_id': TEXT, 'model': TEXT}, ('provider_id', 'model')),
@@ -464,16 +480,42 @@ class PrismaMCP:
                                'loras': schema('array', items=TEXT, minItems=1, maxItems=2),
                                'base_model': enum('sd1', 'sdxl', 'anima'), 'width': INT,
                                'height': INT, 'steps': INT, 'cfg': schema('number'), 'sampler': enum(*SAMPLERS),
+                               'hires': schema('boolean', description='Windows Anima ER-SDE only. Refine at 1.5x for 8 extra steps. Base dimensions must be multiples of 32.'),
+                               'hires_sigma': schema('number', minimum=0.01, maximum=1, description='Initial noise for the second pass only. Requires hires. Default 0.4.'),
+                               'pose_source': JOB, 'keep_top': schema('integer', description='Keep the first N rows of a single-image pose_source job. Windows Anima ER-SDE only, same canvas.'),
+                               'detail_boxes': schema('array', items=schema('array', items=INT, minItems=4, maxItems=4), minItems=1, maxItems=4, description='With pose_source instead of keep_top: feathered ellipses [x,y,width,height] in output pixels, top left origin, minimum 16 per side.'),
+                               'detail_sigma': schema('number', minimum=0.01, maximum=1, description='Initial noise for detail_boxes. Default 0.32.'),
+                               'reference_job': schema('string', pattern='^[0-9a-f]{16}$', description='Windows Anima ER-SDE experimental left reference panel. Use one RGB PNG job in this project. Only the new right panel is saved. Try 448x640 or 896x480.'),
+                               'reference_mode': enum('panel', 'attention'),
+                               'reference_strength': schema('number', minimum=0, maximum=1, description='Attention output blend. 0 disables sharing, 1 uses joint attention.'),
+                               'reference_layers': enum('wide', 'middle'),
+                               'reference_start': schema('number', minimum=0, maximum=0.8, description='Only with reference_mode=attention. Fraction of denoising steps to skip before sharing features of the single reference_job. Same full output budget as text-only.'),
+                               'second_reference_job': schema('string', pattern='^[0-9a-f]{16}$', description='Optional different single RGB PNG job in the same project. Stacked below reference_job within the same Windows Anima panel.'),
+                               'weights': schema('array', items=schema('number'), minItems=1, maxItems=6),
                                'weight': schema('number'), 'seed': schema(['integer', 'null']), 'prompt_id': TEXT,
                                'project_id': JOB, 'pipeline_node': TEXT},
              ('prompt',), open_world=True)
         tool('image_job', 'Read a job state, parameters, input hashes, log tail, and artifact links by job ID.',
              self.job, {'id': JOB}, ('id',), read_only=True)
-        tool('image_recover_training', 'Recover artifacts from a completed Iris-3B training run when MFlux wrote them to its timestamped output folder. The task is marked complete only after the final LoRA archive is found and registered.',
+        tool('image_recover_training', 'Recover and register a saved final LoRA from a completed Anima or Iris-3B training run; for recovered Anima jobs, remove only tensor-identical intermediate copies.',
              self.recover_training, {'id': JOB}, ('id',))
         tool('image_cancel', 'Cancel a queued or running local image job using its ID. A submitted online request may already be billed.',
              lambda args: images.jobs.cancel(args['id']), {'id': JOB}, ('id',), destructive=True)
-        tool('image_replay', 'Re-run an install, generation or training job. Recorded local inputs are checked before GPU work. Online replay makes a new paid request.',
+        tool('image_upscale', 'Upscale an existing generated image locally on Windows Vulkan. Use image_install target upscale first. AnimeVideoV3 is 2x and x4plus-anime is 4x.',
+             images.upscale, {'source_job': JOB, 'source_name': TEXT, 'project_id': JOB, 'gpu': INT,
+                              'model': enum('realesrgan-x4plus-anime', 'realesr-animevideov3')},
+             ('source_job', 'source_name', 'model'))
+        point = schema('array', items=INT, minItems=2, maxItems=2)
+        tool('image_palette_match', 'Local cel fill correction. Match the RGB median of two 3x3 samples within a source box [x,y,w,h]. Coordinates use top-left origin. Single-image RGB PNG jobs in the same project.',
+             images.palette_match, {'source_job': JOB, 'palette_job': JOB, 'project_id': JOB,
+                                    'source_point': point, 'palette_point': point, 'tolerance': INT,
+                                    'box': schema('array', items=INT, minItems=4, maxItems=4)},
+             ('source_job', 'palette_job', 'source_point', 'palette_point', 'box'))
+        tool('image_cel_pass', 'Apply ordered local cel operations on one RGB PNG. Each operation is an ink fill {seeds:[[x,y,"#rrggbb"],...],threshold:integer}, vertical offset {box:[x,y,w,h],dy:integer,feather:integer}, white-background proportion alignment {axis:[sourceX,targetX],levels:[[sourceY,targetY,widthPermille],...]} from [0,0,...] through [height,height,...], or masked fill {polygon:[[x,y],...],color:"#rrggbb",sample:[x,y],tolerance:integer}. Coordinates in source pixels. See docs/reproducible-workflow.md.',
+             images.cel_pass, {'source_job': JOB, 'project_id': JOB,
+                               'operations': schema('array', items=OBJECT, minItems=1, maxItems=64)},
+             ('source_job', 'operations'))
+        tool('image_replay', 'Re-run an install, generation, upscale, palette correction, cel pass or training job. Recorded local inputs are checked before GPU work. Online replay makes a new paid request.',
              lambda args: images.replay(args['id']), {'id': JOB}, ('id',), open_world=True)
         tool('image_artifact', 'Get a candidate image or checkpoint path and URL. Set preview true to include the candidate image in the MCP result.',
              self.artifact, {'id': JOB, 'category': enum('images', 'checkpoints'), 'name': TEXT, 'preview': BOOL},
@@ -517,6 +559,36 @@ class PrismaMCP:
         self.tools[name] = (handler, dict(name=name, description=description, inputSchema=row(fields, required),
                                          annotations=dict(readOnlyHint=read_only, destructiveHint=destructive,
                                                           openWorldHint=open_world)))
+
+    def _agent_work(self, data, *, create=False):
+        # Remote callers may only select a known Studio project, never an arbitrary local path.
+        project = data['project_id']
+        self.images.resources.project_record(project)
+        root = child(self.images.home, f'agent-projects/{project}')
+        if create and not root.exists():
+            return Work.init(root, project_id=project)
+        work = Work(root)
+        if work.project['id'] != project:
+            raise ValueError('Agent 工作目录不属于当前项目。')
+        return work
+
+    def agent_run(self, data):
+        action = data['action']
+        work = self._agent_work(data, create=action in ('init', 'start'))
+        if action == 'init':
+            return work.inspect()
+        if action == 'start':
+            inputs = data.get('inputs', [])
+            if not all(isinstance(name, str) for name in inputs):
+                raise ValueError('输入引用须为项目内相对路径。')
+            return work.start(inputs)
+        return work.finish(data.get('run_id'), failed=data.get('failed', False))
+
+    def agent_inspect(self, data):
+        return self._agent_work(data).inspect(data.get('mode', 'status'), data.get('run_id'))
+
+    def agent_clean(self, data):
+        return self._agent_work(data).clean(data.get('apply'), intermediate=data.get('intermediate', False))
 
     def describe_node(self, data):
         registry = self.pipeline.registry_for(data.get('project_id'))
@@ -602,7 +674,9 @@ class PrismaMCP:
                 self.portraits.plan(project, plan)
                 return self.run_operation('image_portrait_generate', {'project_id': project, 'plan_id': plan},
                                           lambda _: handler(args), node=LOCAL_PORTRAIT)
-            operation = {'generate': 'image_generate', 'train': 'lora_train', 'install': 'image_install'}.get(original['kind'])
+            operation = {'generate': 'image_generate', 'train': 'lora_train', 'install': 'image_install',
+                         'upscale': 'image_upscale', 'palette_match': 'image_palette_match',
+                         'cel_pass': 'image_cel_pass'}.get(original['kind'])
             if operation:
                 return self.run_operation(operation, original['options'], lambda _: handler(args))
         if name == 'image_generate':
@@ -719,7 +793,7 @@ class PrismaMCP:
         return record
 
     def recover_training(self, args):
-        record = self.images.recover_iris_training(args['id'])
+        record = self.images.recover_training(args['id'])
         for category in ('images', 'checkpoints'):
             for artifact in record[category]:
                 artifact['url'] = self.artifact_url(record['id'], category, artifact['name'])
@@ -821,7 +895,8 @@ class PrismaMCP:
                 result = {'protocolVersion': version if version in VERSIONS else VERSIONS[0],
                           'capabilities': {'tools': {'listChanged': False}},
                           'serverInfo': {'name': 'prisma', 'version': '1.0.0'},
-                          'instructions': 'Start with image_catalog. Use image_job to poll install, train, and generation jobs to completion.'}
+                          'instructions': 'Use scenario_inspect for text and script_review for stage state and changes. '
+                                          'Use image_catalog for image tools and image_job to poll jobs.'}
             elif method == 'tools/list':
                 result = {'tools': [entry for _, entry in self.tools.values()]}
             elif method == 'tools/call':

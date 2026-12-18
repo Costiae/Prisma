@@ -1,11 +1,12 @@
 """Versioned outputs and input gates for a project's production nodes."""
 
 import json
-import secrets
 
 from pipeline_nodes import DEFAULT_NODE_REGISTRY, REFERENCE_KINDS, SNAPSHOT_KINDS
+from prisma_toolkit.scenario import parse_scenario
+from prisma_toolkit.review import voice_matches
 from script_editor import require_project_start
-from workflow_graph import WorkflowGraphs, utc_now
+from workflow_graph import WorkflowGraphs
 from workflow_groups import members
 
 
@@ -765,8 +766,30 @@ class PipelineWorkflow:
             'production_portrait_review': ('sprites', 'asset', ('character_id', 'media_role', 'variant')),
             'production_cg_take': ('image', 'asset', ('design_id',)),
         }
-        if operation not in policies or not previous or not self._fresh(previous, resolution):
+        if operation not in policies or not previous:
             return outputs
+        lines = None
+        if not self._fresh(previous, resolution):
+            # A changed Scenario invalidates individual takes, not the entire cast.
+            # Never carry approval across a new voice profile or a rewired input.
+            if operation != 'production_voice_take' or resolution['missing']:
+                return outputs
+            bindings = resolution['bindings']
+            scenario = bindings.get('scenario')
+            prior = previous.get('input_bindings', {})
+            if not scenario or 'scenario' not in prior or 'voice-baseline' not in bindings:
+                return outputs
+            updated = {**prior, 'scenario': {**prior['scenario'], 'version': scenario['version']}}
+            if updated != bindings:
+                return outputs
+            entry = self._entry(project, scenario['version'])
+            refs = entry.get('outputs', {}).get(scenario['output'], entry['references'])
+            ids = [ref['id'] for ref in refs if ref['kind'] == 'scenario']
+            if len(ids) != 1:
+                return outputs
+            meta = self.library.get('scenario', ids[0])['metadata']
+            lines = {line.id: line for scene in parse_scenario(meta.get('scenario', meta.get('text')))
+                     for line in scene.lines}
         port, kind, keys = policies[operation]
         if operation == 'production_portrait_review' and 'portrait' in outputs:
             port = 'portrait'
@@ -781,7 +804,18 @@ class PipelineWorkflow:
         new = outputs[port]
         replaced = {identity(ref) for ref in new if ref['kind'] == kind}
         old = previous.get('outputs', {}).get(port, previous['references'])
-        retained = [ref for ref in old if ref['kind'] == kind and identity(ref) not in replaced]
+        retained = []
+        for ref in old:
+            if ref['kind'] != kind or identity(ref) in replaced:
+                continue
+            if lines is not None:
+                take = self.library.get('asset', ref['id'])['metadata'].get('generation', {})
+                line = lines.get(take.get('line_id'))
+                if (not line or not take.get('source_text') or not take.get('character')
+                        or take.get('profile_version') != bindings['voice-baseline']['version']
+                        or not voice_matches(take, line.id, line.speaker, line.text)):
+                    continue
+            retained.append(ref)
         return {**outputs, port: [*retained, *new]}
 
     def decide(self, data):

@@ -11,6 +11,7 @@ import wave
 
 from image_toolkit import choice, number, string
 from prisma import LINE_CUES, anchor_scenario, normalize_scenario, parse_scenario
+from prisma_toolkit.review import voice_matches
 from prisma_workflow import verify_mp3
 
 
@@ -281,9 +282,7 @@ class ProductionMedia:
         generation = asset.get('generation', {})
         if action in ('music', 'sound', 'voice') and generation.get('media_role') not in (None, action):
             raise ValueError('音频用途与所选演出动作不符。')
-        if action == 'voice' and (line.speaker is None or generation.get('line_id', line.id) != line.id
-                                   or generation.get('character', line.speaker) != line.speaker
-                                   or generation.get('source_text', line.text) != line.text):
+        if action == 'voice' and not voice_matches(generation, line.id, line.speaker, line.text):
             raise ValueError('所选配音与当前说话人或台词不符。')
         with self.resources.lock:
             project_data = self.resources.load_project({'id': project})
