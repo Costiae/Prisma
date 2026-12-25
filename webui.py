@@ -260,6 +260,7 @@ class Handler(BaseHTTPRequestHandler):
         sdk = self.server.mcp.renpy_sdk
         projects = self.server.images.resources
         agent_routes = {'/api/agent/run': 'agent_run', '/api/agent/inspect': 'agent_inspect',
+                        '/api/agent/edition': 'agent_edition',
                         '/api/agent/clean': 'agent_clean'}
         routes = {'/api/draft': studio.draft, '/api/scenes': inspect, '/api/scenario/anchor': studio.anchor,
                   '/api/scenario/production/outline': self.server.mcp.production.outline,

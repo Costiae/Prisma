@@ -8,6 +8,7 @@ import shutil
 import tempfile
 from pathlib import Path, PureWindowsPath
 
+from .presentation import IMAGE_TYPES, validate_layers
 from .scenario import Scene, resolve_cues
 
 
@@ -49,12 +50,25 @@ def asset_destination(source: Path, suffix: str) -> str:
     return f'prisma_assets/{checksum[:24]}{suffix.lower()}'
 
 
+def _layered_portrait(value, image, height, context):
+    size, pos, scale = validate_layers(value, context)
+    parts = [str(tuple(size))]
+    for layer in value["layers"]:
+        at = layer["at"]
+        parts.extend((str(tuple(at)), image(layer["file"])))
+    # Floats are relative positions in Ren'Py. Integer 1 would mean one pixel.
+    placement = (f"Transform(pos=({float(pos[0])}, {float(pos[1])}), "
+                 f"anchor=(0.5, 0.0), zoom={height * scale / size[1]})")
+    return f"Composite({', '.join(parts)})", placement
+
+
 def render_script(
     scenes: list[Scene], cues: dict, assets_dir: Path, font: Path | None, *, confine_assets: bool = False,
     asset_resolver=None, source_map=None, asset_map=None, config=None, project_title='Prisma',
+    resolve_font=True,
 ) -> tuple[str, dict]:
     """Render native Ren'Py statements and collect the files they reference."""
-    images = {".png", ".jpg", ".jpeg", ".webp"}
+    images = IMAGE_TYPES
     audio = {".ogg", ".opus", ".mp3", ".wav", ".flac"}
     files = {}
     asset_paths = {}
@@ -107,7 +121,7 @@ def render_script(
         "    align (0.5, 1.0)",
     ]
     if font is not None:
-        font_path = (asset(font.name, {".ttf", ".otf", ".ttc"}, "font") if asset_resolver
+        font_path = (asset(font.name, {".ttf", ".otf", ".ttc"}, "font") if asset_resolver and resolve_font
                      else add_asset(font, {".ttf", ".otf", ".ttc"}, "font"))
         headers.extend(("style default:", f"    font {font_path}"))
         for style in ("say_dialogue", "say_label"):
@@ -157,14 +171,19 @@ def render_script(
                     voice_assigned = True
                     statement = f"voice {asset(value, audio, context)}"
                 elif action == "show":
-                    if not isinstance(value, dict) or set(value) != {"actor", "file"}:
+                    if not isinstance(value, dict) or "actor" not in value:
                         raise ValueError(f"{context}: show requires actor and file")
                     actor = value["actor"]
                     if not isinstance(actor, str) or not actor.strip():
                         raise ValueError(f"{context}: invalid actor")
                     tag = sprites.setdefault(actor, f"sprite_{len(sprites) + 1}")
                     visible.add(actor)
-                    statement = f"show expression {asset(value['file'], images, context)} as {tag} at prisma_portrait zorder 10"
+                    if set(value) == {"actor", "file"}:
+                        expression, placement = asset(value['file'], images, context), "prisma_portrait"
+                    else:
+                        expression, placement = _layered_portrait(
+                            value, lambda name: asset(name, images, context), height, context)
+                    statement = f"show expression {expression} as {tag} at {placement} zorder 10"
                 elif action == "hide":
                     if not isinstance(value, str) or value not in visible:
                         raise ValueError(f"{context}: hide references an actor who is not visible")

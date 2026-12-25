@@ -2,7 +2,22 @@
 
 [简体中文](README.md) · **English**
 
-Prisma turns prose, scripts, and media into playable Ren’Py projects. Start with a text-only build, then create or import backgrounds, sprites, CGs, voices, music, and sound effects. Work through the project roadmap one node at a time and approve the results to pass them downstream.
+Prisma provides reusable tools for scripting, staging, reviewing and exporting visual novels. Each work lives in a separate directory. Agents can work directly on files. Studio adds visual editing and media management.
+
+## Resume a portable work
+
+Point `direction/edition.json` at the approved Scenario, for example `{"version":1,"scenario":"scenario/main.json"}`. Optionally add cues, cast, media and a handoff note. Run from the toolkit root with Python 3.11+. Outputs go to a fresh run directory printed as `output`.
+
+```sh
+python -B -m prisma_toolkit --project works/my-novel edition both
+python -B -m prisma_toolkit --project works/my-novel edition pack
+```
+
+Use `edition assets` for an offline image inspector with unused registered expressions, side-by-side comparison and per-asset notes. The regular reader opens its on-stage image list with I.
+
+The first command builds an offline HTML reader and a Ren’Py project. The second writes an editable ZIP containing declared inputs and dependencies. Extract into a new directory, then run `python -B -m prisma_toolkit --project PATH edition verify` before editing. Keep full backups separately. [Portable editions and handoff](docs/portable-edition.md)
+
+Use [voice review and dataset preparation](docs/voice-lab.md) to compare alternate recordings with the scene music, export blind votes, and prepare a single-speaker dataset.
 
 ## Agent work directories
 

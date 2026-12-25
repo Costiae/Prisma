@@ -1,0 +1,62 @@
+"""Offline review player. Its sole stage input is the compiler's review timeline."""
+
+import base64
+import json
+from pathlib import Path
+
+from .renpy import project_resolution
+
+TYPES = {'.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.webp': 'image/webp',
+         '.ogg': 'audio/ogg', '.opus': 'audio/ogg', '.mp3': 'audio/mpeg', '.wav': 'audio/wav',
+         '.flac': 'audio/flac', '.ttf': 'font/ttf', '.otf': 'font/otf', '.ttc': 'font/collection'}
+
+
+def validate_player(options, report):
+    """The shell accepts declarative data only, never work-local HTML or code."""
+    if not isinstance(options, dict) or type(options.get('version')) is not int or options.get('version') != 1:
+        raise ValueError('expected player v1 object')
+    if options.keys() - {'version', 'actors', 'music', 'backgrounds', 'scenes', 'lines', 'cover', 'highlights', 'titleBreak'}:
+        raise ValueError('invalid player v1 options')
+    for group in ('actors', 'music', 'backgrounds', 'scenes'):
+        labels = options.get(group, {})
+        if not isinstance(labels, dict) or not all(isinstance(v, str) for v in labels.values()):
+            raise ValueError(f'expected string labels for {group}')
+    lines = options.get('lines', {})
+    if not isinstance(lines, dict):
+        raise ValueError('expected player lines keyed by line ID')
+    ids = {line['id'] for line in report['timeline']}
+    if 'cover' in options and (not isinstance(options['cover'], str) or options['cover'] not in ids):
+        raise ValueError('expected player cover line ID')
+    if 'titleBreak' in options and (type(options['titleBreak']) is not int or options['titleBreak'] < 1):
+        raise ValueError('expected positive player titleBreak')
+    highlights = options.get('highlights', {})
+    if (not isinstance(highlights, dict) or highlights.keys() - ids
+            or not all(isinstance(v, str) and v.strip() for v in highlights.values())):
+        raise ValueError('expected player highlights keyed by line ID')
+    if unknown := lines.keys() - ids:
+        raise ValueError(f'unknown player line: {sorted(unknown)[0]}')
+    for ident, settings in lines.items():
+        if (not isinstance(settings, dict)
+                or settings.keys() - {'alternate', 'alternateSpeaker', 'center', 'particles', 'event', 'thought', 'fadeMs'}
+                or any(type(settings.get(k, False)) is not bool for k in ('center', 'event', 'thought'))
+                or any(not isinstance(settings.get(k, ''), str) for k in ('alternate', 'alternateSpeaker'))
+                or type(settings.get('fadeMs', 0)) is not int or not 0 <= settings.get('fadeMs', 0) <= 5000
+                or type(settings.get('particles', 0)) is not int or settings.get('particles', 0) not in (0, 1, 2)):
+            raise ValueError(f'invalid player settings for {ident}')
+    return options
+
+
+def write_player(path, title, project_id, report, files, config):
+    template = Path(__file__).with_name('player.html').read_text(encoding='utf-8')
+    for part in ('shell.css', 'inspector.css', 'reader.js', 'inspector.js', 'home.js', 'mixer.js', 'staging.js'):
+        template = template.replace('/*' + part + '*/', Path(__file__).with_name(part).read_text(encoding='utf-8'))
+    payload = dict(title=title, project=project_id, size=project_resolution(config),
+                   lines=report['timeline'], catalog=config.get('_catalog', {'items': []}),
+                   player=config.get('player', {}), media={})
+    for name, source in files.items():
+        mime = TYPES[Path(name).suffix]
+        if mime.startswith('font/'):
+            payload['font'] = name
+        payload['media'][name] = 'data:' + mime + ';base64,' + base64.b64encode(source.read_bytes()).decode()
+    data = json.dumps(payload, ensure_ascii=False, separators=(',', ':'), allow_nan=False)
+    path.write_text(template.replace('__PRISMA_DATA__', data.replace('<', r'\u003c')), encoding='utf-8')

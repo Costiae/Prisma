@@ -151,6 +151,16 @@ class AgentWorkspace(unittest.TestCase):
         self.root = Path(r['env']['PRISMA_PROJECT'])
         self.assertEqual(self.cli('runs')['active'], [r['id']])
         call('agent_run', action='finish', run_id=r['id'])
+        (self.root / 'scenario/text.json').write_text(json.dumps({
+            'version': 1, 'chapters': [{'id': '1', 'title': 'Test', 'scenes': [
+                {'id': '1:1', 'lines': [{'id': 'test', 'text': 'Test'}]}]}]}), encoding='utf8')
+        (self.root / 'direction/edition.json').write_text(
+            json.dumps({'version': 1, 'scenario': 'scenario/text.json'}), encoding='utf8')
+        web = call('agent_edition', target='web')
+        self.assertTrue((Path(web['output']) / 'index.html').is_file())
+        self.assertEqual(self.cli('edition', 'check')['lines'], web['lines'])
+        with self.assertRaises(ValueError):
+            call('agent_edition', spec='../other/entry.json')
         plan = call('agent_clean')
         self.assertEqual(self.cli('clean', '--dry-run')['token'], plan['token'])
         call('agent_clean', apply=plan['token'])

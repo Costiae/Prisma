@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="zh">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; media-src data: blob:; font-src data:">
+<title>Prisma</title>
+<style>
+/*shell.css*/
+/*inspector.css*/
+</style>
+<main id="frame">
+ <div id="home" hidden>
+  <div id="cover" class="stage"></div>
+  <div class="veil"></div>
+  <div class="mast"><span id="editionLabel"></span><button id="audioStart" aria-pressed="true"></button></div>
+  <div id="contents">
+   <h1 id="bookTitle"></h1>
+   <button id="resume"></button>
+   <div id="links">
+    <button id="voiceTour" hidden>配音连听</button>
+    <button data-page="menu">章节选择</button>
+    <button data-page="save">存档与读档</button>
+    <button data-page="mix">音乐与配音</button>
+    <button data-page="board">演出审查</button>
+    <button data-page="assets">图像资产</button>
+   </div>
+  </div>
+  <div id="picks"></div>
+ </div>
+ <div id="stage" class="stage"></div><div id="particles"></div>
+ <div id="ui" hidden>
+  <header><div id="breadcrumb"><button id="titlePage">‹ 首页</button><button id="chapter" data-page="menu"></button></div><nav>
+   <button id="alt" hidden>中 / 日</button><button id="sound">开启声音</button><button data-page="save">存读</button><button data-page="board">演出表</button><button data-page="layers" class="reviewBtn">写意见</button>
+  </nav></header>
+  <section id="pane">
+   <div id="nameRow"><div id="who"></div><button id="replay" hidden title="重播本句配音 (V)">↻ 重听</button><button id="context" hidden>看原场景</button></div><div id="words" tabindex="0"></div>
+   <footer><span id="progress"></span><button id="track" data-page="mix">音乐与配音</button><button id="prev">上页</button><button id="auto">自动</button>
+    <button data-page="log">回看</button><button id="hide">隐藏</button><button id="next">继续 ▸</button></footer>
+  </section>
+ </div>
+</main>
+<dialog id="panel">
+ <nav><button data-page="menu">目录</button><button data-page="board">演出表</button><button data-page="assets">图像资产</button><button data-page="layers">拆层与意见</button>
+ <button data-page="mix">音乐与配音</button><button data-page="log">回看</button><button data-page="save">存读</button><button id="close" aria-label="关闭">✕</button></nav>
+ <div id="body"></div>
+</dialog>
+<div id="toast" hidden></div>
+<script type="application/json" id="payload">__PRISMA_DATA__</script>
+<script>
+/*reader.js*/
+</script>
+</html>

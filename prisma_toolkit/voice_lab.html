@@ -1,0 +1,154 @@
+<!doctype html>
+<html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; media-src data: blob:">
+<title>Prisma · 配音盲听</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#0e1523;color:#edf2ff;font:15px/1.55 "Segoe UI","Microsoft YaHei",sans-serif;--mint:#85e1c5;--muted:#a1b1ca;--line:#2b394f}
+button,input,textarea{font:inherit;color:inherit}button{cursor:pointer;border:1px solid var(--line);background:#192539;border-radius:7px;padding:.55em 1em}button:hover,button:focus-visible{border-color:var(--mint);color:var(--mint)}button.on,button.primary{background:var(--mint);color:#102d2b;border-color:transparent;font-weight:600}
+button:disabled{cursor:default;opacity:.42}header,.row{display:flex;align-items:center;gap:10px;flex-wrap:wrap}header{padding:19px 4vw;border-bottom:1px solid var(--line);background:#111b2c}b.logo{letter-spacing:3px;color:var(--mint);font-size:13px}header strong{font-size:19px}small,.sub{color:var(--muted);font-size:13px}.fill{flex:1}
+main{display:grid;grid-template-columns:253px minmax(0,1fr);gap:34px;width:min(1320px,93%);margin:28px auto}aside{border-right:1px solid var(--line);padding-right:18px}aside .row{margin-bottom:12px}
+#list button{width:100%;text-align:left;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;margin-bottom:4px;background:transparent;border-color:transparent;padding:.63em .7em;font-size:14px}
+#list .active{background:#203447;border-color:#345361;color:var(--mint)}#list small{display:block;font-variant-numeric:tabular-nums;margin-bottom:2px}#list .done small{color:var(--mint)}
+h2{font-size:23px;margin:11px 0 5px;line-height:1.5}#jp{font:500 20px/1.6 "Yu Gothic","Meiryo",sans-serif;color:#c0d1eb;white-space:pre-wrap;overflow-wrap:anywhere}#prevText{margin-top:8px;overflow-wrap:anywhere}
+#takes{display:grid;gap:13px;grid-template-columns:repeat(auto-fit,minmax(min(210px,100%),1fr));margin:22px 0 12px}
+article{display:flex;flex-direction:column;gap:11px;padding:18px;background:#162236;border-radius:12px;border:1px solid #304059}article.chosen{border-color:var(--mint)}article .letter{font-size:23px;font-weight:600}
+article button{background:#23364e}article .play{font-size:16px;font-weight:500;border:none}.play.active,#ref.active{color:var(--mint);background:#224647}article .meta{min-height:22px;font-size:13px;color:#c2d2e9;overflow-wrap:anywhere}
+input[type=range]{accent-color:var(--mint);width:100%;margin:5px 0;cursor:pointer}.mark{border-top:1px solid var(--line);margin:18px 0 0;padding-top:18px}
+textarea{width:100%;margin:10px 0;resize:vertical;min-height:78px;padding:12px;border:1px solid #364761;background:#111c2e;border-radius:8px}#tags button,.minor{font-size:13px;padding:.42em .8em}#tags{margin-top:12px}
+#status{color:var(--mint)}#summary{background:#15243a;border-radius:9px;margin-top:16px;padding:16px;white-space:pre-wrap;overflow-wrap:anywhere}
+@media(max-width:840px){main{display:flex;flex-direction:column;gap:12px;margin-top:14px}aside{padding:0;border:0}#list{display:flex;overflow:auto}#list button{min-width:142px;width:142px}#takes{grid-template-columns:1fr}article{display:grid;grid-template-columns:36px 1fr 85px;align-items:center;padding:10px;gap:6px}article .row{display:contents}article .row small{grid-column:2;grid-row:2}article input{grid-column:1/-1}article .play{grid-column:2;grid-row:1}article .pick{grid-column:3;grid-row:1}article .meta{grid-column:1/-1;min-height:0}h2{font-size:18px}#jp{font-size:16px}header{padding:10px 4vw}header .sub{display:none}button{font-size:14px;padding:.48em .7em}#takes{margin-top:12px;gap:8px}}
+@media(min-width:841px){#list{max-height:calc(100vh - 164px);overflow:auto;scrollbar-width:thin;scrollbar-color:#364761 transparent}}
+@media(max-width:840px){
+ header{gap:6px}header strong{font-size:16px}header .logo{display:none}
+ #takes article{grid-template-columns:24px 48px minmax(80px,1fr) 70px;gap:6px}
+ article .row small{grid-column:2;grid-row:1}article .play{grid-column:3}article .pick{grid-column:4}
+ article input{margin:0}article .meta:empty{display:none}article .letter{font-size:18px}
+ #list button{padding:.35em .5em}#help{display:none}
+}
+</style>
+<header><b class="logo">PRISMA</b><strong>配音盲听</strong><span id="title" class="sub"></span><span class="fill"></span><button id="reveal">揭晓来源</button><button id="import">导入</button><input type="file" id="file" accept=".json" hidden><button id="export" class="primary">导出评审</button></header>
+<main>
+<aside><div class="row"><strong id="progress"></strong><span class="fill"></span><button class="minor" id="todo">只看未选</button></div><div id="list"></div></aside>
+<section>
+<div class="row"><strong id="speaker"></strong><small id="code"></small><span class="fill"></span><button class="minor" id="ref">听参考音</button><button class="minor" id="music">配乐关</button></div>
+<h2 id="zh"></h2><div id="jp" lang="ja"></div><div class="sub" id="prevText"></div>
+<div id="takes"></div>
+<div class="row"><button id="all">▷ 依次试听</button><button id="stop">停止</button><small id="help"></small></div>
+<div class="mark"><div class="row"><strong>评审</strong><button class="minor" id="reject">全部重录</button><button class="minor" id="tie">听不出差别</button><span class="fill"></span><button class="minor" id="clear">清除本句</button></div>
+<div class="row" id="tags"></div>
+<textarea id="note" aria-label="本句批注" placeholder="例如 B 的「私」重音太强，C 在结尾突然换了声线。字母顺序随评审一起保存。"></textarea>
+<div class="row"><button id="back">← 上一句</button><button id="next" class="primary">下一句 →</button><span id="status" role="status" class="sub"></span></div></div>
+<div id="summary" hidden></div>
+</section></main>
+<script id="data" type="application/json">__DATA__</script>
+<script>
+'use strict';
+const $=id=>document.getElementById(id),D=JSON.parse($('data').textContent),lines=D.samples;
+const labels=Object.keys(D.methods),letter=i=>String.fromCharCode(65+i);
+let current=0,shown=false,only=false,music=false,playing=null,bed=null,chain=0;
+const signature=JSON.stringify([D.reference?.sha256,...lines.map(l=>[l.id,...l.variants.map(v=>[v.method,v.sha256])])]);
+const key='prisma.voice.1.'+D.project+'.'+signature.split('').reduce((p,c)=>Math.imul(p^c.charCodeAt(0),16777619),2166136261);
+const tags=['读音','音色漂移','情绪','停顿','气息','失真'];
+function fresh(){return lines.map(l=>{
+ const order=[...labels];for(let i=order.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[order[i],order[j]]=[order[j],order[i]]}
+ return {id:l.id,order,pick:'',note:'',tags:[],revealed:false}
+})}
+let records=fresh();
+function check(d){
+ if(d?.type!=='voice-review'||d.version!==1||d.project!==D.project||d.signature!==signature||!Array.isArray(d.records)||d.records.length!==lines.length)throw Error();
+ return lines.map(({id},i)=>{
+  const r=d.records[i];
+  if(r?.id!==id||!Array.isArray(r.order)||r.order.length!==labels.length||!labels.every(k=>r.order.includes(k))||
+   !['','reject','tie',...labels.map((_,i)=>letter(i))].includes(r.pick)||typeof r.note!=='string'||typeof r.revealed!=='boolean'||!Array.isArray(r.tags)||!r.tags.every(t=>tags.includes(t)))throw Error();
+  return {id,order:r.order,pick:r.pick,note:r.note,tags:r.tags,revealed:r.revealed,seen:r.seen===true};
+ })
+}
+try{if(localStorage.getItem(key))records=check(JSON.parse(localStorage.getItem(key)))}catch{}
+function report(){return {version:1,type:'voice-review',project:D.project,signature,methods:D.methods,records:records.map((r,i)=>({...r,choice:r.order[r.pick.charCodeAt(0)-65]||null,files:r.order.map(k=>lines[i].variants.find(v=>v.method===k).sha256)}))}}
+function persist(){
+ try{localStorage.setItem(key,JSON.stringify(report()));$('status').textContent='已保存到本机'}catch{$('status').textContent='请导出评审保存'}
+}
+function button(parent,title,fn,cls=''){const b=document.createElement('button');b.textContent=title;b.onclick=fn;b.className=cls;parent.append(b);return b}
+function stop(){
+ chain++;if(playing){playing.pause();playing.onended=null;playing=null}
+ if(bed){bed.pause();bed=null}
+ document.querySelectorAll('.play.active,#ref.active').forEach(b=>{b.classList.remove('active');b.textContent=b.dataset.label})
+}
+function play(url,b,slider,done){
+ stop();const session=chain;const a=playing=new Audio(url);
+ b.classList.add('active');b.textContent='◼ 停止';
+ if(music&&lines[current].track&&b!==$('ref')){bed=new Audio(D.tracks[lines[current].track]);bed.volume=.166;bed.loop=true;bed.play().catch(()=>{})}
+ a.ontimeupdate=()=>{if(slider&&a.duration&&session===chain)slider.value=1000*a.currentTime/a.duration};
+ a.onended=()=>{if(session===chain){stop();if(slider)slider.value=0;const c=chain;if(done)setTimeout(()=>{if(chain===c)done()},360)}};
+ a.play().catch(()=>{if(session===chain){stop();$('status').textContent='本浏览器无法播放这条录音'}})
+}
+function list(){
+ $('progress').textContent='已选 '+records.filter(x=>x.pick).length+' / '+lines.length;
+ $('list').replaceChildren();
+ lines.forEach((l,i)=>{
+  const r=records[i];if(only&&r.pick&&i!==current)return;
+  const b=button($('list'),l.text,()=>select(i),(current===i?'active ':'')+(r.pick?'done':''));
+  const t=document.createElement('small');t.textContent=(r.pick?'✓  ':'')+l.id+'　'+l.speaker;b.prepend(t)
+ })
+}
+function refresh(){
+ list();const r=records[current];
+ document.querySelectorAll('article').forEach((a,i)=>{
+  const yes=r.pick===letter(i);a.classList.toggle('chosen',yes);a.querySelector('.pick').classList.toggle('on',yes);a.querySelector('.pick').textContent=yes?'已选 '+letter(i):'选 '+letter(i)
+ });
+ for(const id of ['reject','tie'])$(id).classList.toggle('on',r.pick===id);
+ $('tags').replaceChildren();for(const t of tags)button($('tags'),t,()=>{r.tags=r.tags.includes(t)?r.tags.filter(v=>v!==t):[...r.tags,t];persist();refresh()},r.tags.includes(t)?'on':'');
+ $('summary').hidden=!shown;
+ if(shown){
+  const blind=records.filter(x=>x.pick&&!x.revealed);
+  $('summary').textContent='有效盲选 '+blind.length+' / '+lines.length+'　·　看过来源后选定的条目不计票\n'+labels.map(k=>D.methods[k]+'　'+blind.filter(x=>x.order[x.pick.charCodeAt(0)-65]===k).length+' 票').join('\n')+'\n全部重录 '+blind.filter(x=>x.pick==='reject').length+'　无差别 '+blind.filter(x=>x.pick==='tie').length;
+ }
+}
+function choose(v){const r=records[current];r.pick=v;r.revealed=shown||r.seen===true;persist();refresh()}
+function select(i){
+ stop();current=i;const l=lines[i],r=records[i];
+ if(shown&&!r.seen){r.seen=true;persist()}
+ $('speaker').textContent=l.speaker;$('code').textContent=l.id;$('zh').textContent=l.text;$('jp').textContent=l.alternate;
+ $('prevText').textContent=l.before?'上文　'+l.before:'';
+ $('note').value=r.note;$('music').disabled=!l.track;$('music').textContent=l.track?(music?'配乐开':'配乐关'):'本句无配乐';$('music').classList.toggle('on',music&&!!l.track);$('takes').replaceChildren();
+ const players=[];
+ r.order.forEach((k,j)=>{
+  const v=l.variants.find(x=>x.method===k),a=document.createElement('article');$('takes').append(a);
+  a.innerHTML='<div class="row"><span class="letter"></span><span class="fill"></span><small></small></div><button class="play">▶ 播放</button><input type="range" value="0" min="0" max="1000"><div class="meta"></div><button class="pick"></button>';
+  a.querySelector('.letter').textContent=letter(j);
+  const btn=a.querySelector('.play'),slider=a.querySelector('input'),duration=a.querySelector('small');
+  const probe=new Audio();probe.preload='metadata';probe.onloadedmetadata=()=>{duration.textContent=probe.duration.toFixed(1)+' 秒'};probe.src=v.audio;
+  btn.dataset.label=btn.textContent;slider.ariaLabel='进度 '+letter(j);
+  const run=done=>play(v.audio,btn,slider,done);
+  btn.onclick=()=>btn.classList.contains('active')?stop():run();
+  slider.oninput=()=>{if(!Number.isFinite(probe.duration))return;if(!btn.classList.contains('active'))run();if(playing)playing.currentTime=Number(slider.value)/1000*probe.duration};
+  a.querySelector('.meta').textContent=shown?D.methods[k]+' · '+v.lufs+' LUFS':'';
+  a.querySelector('.pick').onclick=()=>choose(letter(j));players.push(run)
+ });
+ $('all').onclick=()=>{let n=0;function advance(){if(n<players.length)players[n++](advance)}advance()};
+ $('back').disabled=i===0;$('next').disabled=i===lines.length-1;refresh();
+ $('list').querySelector('.active')?.scrollIntoView({block:'nearest',inline:'nearest'})
+}
+$('ref').hidden=!D.reference;$('ref').dataset.label='听参考音';$('ref').title=D.reference?.text||'';
+$('ref').onclick=()=>{if($('ref').classList.contains('active'))stop();else play(D.reference.audio,$('ref'))};
+$('note').oninput=()=>{records[current].note=$('note').value;persist()};
+$('clear').onclick=()=>{Object.assign(records[current],{pick:'',note:'',tags:[]});persist();select(current)};
+for(const k of ['reject','tie'])$(k).onclick=()=>choose(k);
+function step(dir){for(let j=current+dir;j>=0&&j<lines.length;j+=dir)if(!only||!records[j].pick){select(j);return} $('status').textContent='这个方向没有待选台词'}
+$('back').onclick=()=>step(-1);$('next').onclick=()=>step(1);
+$('music').onclick=()=>{stop();music=!music;$('music').textContent=music?'配乐开':'配乐关';$('music').classList.toggle('on',music)};
+$('reveal').onclick=()=>{shown=!shown;$('reveal').textContent=shown?'隐藏来源':'揭晓来源';select(current)};
+$('todo').onclick=()=>{only=!only;$('todo').classList.toggle('on',only);list()};
+$('stop').onclick=stop;
+$('export').onclick=()=>{const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(report(),null,2)],{type:'application/json'}));a.download='voice-review.json';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),5000)};
+$('import').onclick=()=>$('file').click();
+$('file').onchange=async()=>{try{const next=check(JSON.parse(await $('file').files[0].text()));if(records.some(r=>r.pick||r.note||r.tags.length)&&!confirm('覆盖当前评审记录与候选顺序？'))return;records=next;persist();select(0)}catch{$('status').textContent='评审与项目或录音版本不符'}finally{$('file').value=''}};
+$('help').textContent='数字键播放 · ← → 换句 · 空格停止';$('title').textContent=D.title;
+document.onkeydown=e=>{if(e.target.closest('input,textarea')||e.ctrlKey||e.metaKey||e.altKey)return;
+ if(e.key==='ArrowLeft'||e.key==='ArrowRight'){e.preventDefault();step(e.key==='ArrowLeft'?-1:1)}
+ if(e.key===' '){e.preventDefault();stop()}
+ if(/^[1-8]$/.test(e.key))document.querySelectorAll('.play')[Number(e.key)-1]?.click()
+};
+document.onvisibilitychange=()=>{if(document.hidden)stop()};
+select(0);persist()
+</script></html>

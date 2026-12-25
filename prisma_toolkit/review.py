@@ -26,7 +26,7 @@ def _timeline(points, assets):
             if action == 'background':
                 background = value
             elif action == 'show':
-                actors[value['actor']] = value['file']
+                actors[value['actor']] = value['file'] if 'file' in value else value
             elif action == 'hide':
                 actors.pop(value)
             elif action == 'music':
@@ -36,7 +36,12 @@ def _timeline(points, assets):
             elif action == 'sound':
                 sounds.append(value)
         music_file = music['file'] if isinstance(music, dict) else music
-        names = [background, music_file, *actors.values(), voice, *sounds]
+        names = [background, music_file, voice, *sounds]
+        for pose in actors.values():
+            if isinstance(pose, str):
+                names.append(pose)
+            else:
+                names.extend(layer['file'] for layer in pose['layers'])
         yield {**p, 'background': background, 'actors': actors.copy(), 'music': music,
                'voice': voice, 'sounds': sounds,
                'files': {name: assets[name] for name in names if name}}

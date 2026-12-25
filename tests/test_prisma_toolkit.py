@@ -1,6 +1,7 @@
 """Exercise the toolkit from a directory that does not contain Studio or any models."""
 
 import json
+import os
 import shutil
 import subprocess
 import sys
@@ -22,13 +23,49 @@ class Toolkit(unittest.TestCase):
                         ignore=shutil.ignore_patterns('__pycache__'))
 
     def cli(self, *args, status=0):
+        # A developer may run these tests during an active production session.
+        env = {k: v for k, v in os.environ.items() if k not in ("PRISMA_PROJECT", "PRISMA_RUN")}
         result = subprocess.run([sys.executable, '-B', '-E', '-S', '-X', 'utf8', '-m', 'prisma_toolkit', *args],
-                                cwd=self.root, capture_output=True, encoding='utf-8')
+                                cwd=self.root, capture_output=True, encoding='utf-8', env=env)
         self.assertEqual(result.returncode, status, result.stderr)
         return result.stdout if not status else result.stderr
 
     def write(self, name, obj):
         (self.root / name).write_text(json.dumps(obj), encoding='utf-8')
+
+    def test_layered_actor_carries_across_lines_and_tracks_only_visible_assets(self):
+        data, _ = draft_scenario("一\n二\n三\n四", {}, None)
+        self.write("draft.json", data)
+        for f in ("base", "calm", "cry", "other"):
+            (self.root / (f + ".png")).write_bytes(f.encode())
+
+        def pose(face):
+            return {"show": {"actor": "a", "size": [500, 800], "pos": [0.32, 0],
+                             "layers": [{"at": [0, 200], "file": "base.png"},
+                                        {"at": [0, 0], "file": face + ".png"}]}}
+
+        cues = {"1:1": {"1": [pose("calm"), {"show": {"actor": "b", "file": "other.png"}}],
+                        "2": [pose("cry")], "4": [{"hide": "a"}]}}
+        self.write("cues.json", cues)
+        opts = ["--cues", "cues.json"]
+        before = json.loads(self.cli("review", "draft.json", *opts))
+        self.write("before.json", before)
+        rows = before["timeline"]
+        self.assertEqual(set(rows[2]["files"]), {"cry.png", "base.png", "other.png"})
+        self.assertEqual(rows[3]["actors"], {"b": "other.png"})
+        (self.root / "cry.png").write_bytes(b"new")
+        delta = json.loads(self.cli("review", "draft.json", *opts, "--before", "before.json"))
+        self.assertEqual([c["id"] for c in delta["changes"]], [r["id"] for r in rows[1:3]])
+        self.cli("build", "draft.json", "out", *opts)
+        script = (self.root / "out/game/script.rpy").read_text("utf8")
+        self.assertEqual(script.count("Composite((500, 800), (0, 200)"), 2)
+        self.assertIn("as sprite_1 at Transform(pos=(0.32, 0.0)", script)
+        self.assertEqual(len(list((self.root / "out/game/prisma_assets").iterdir())), 4)
+        for invalid in ({"size": [0, 10]}, {"layers": []}, {"pos": [True, 1]},
+                        {"layers": [{"file": "calm.png", "at": [500, 0]}]},
+                        {"height": "1) malicious"}, {"file": "other.png"}):
+            self.write("bad.json", {"1:1": {"1": [{"show": {**pose("calm")["show"], **invalid}}]}})
+            self.assertIn("scene 1:1", self.cli("review", "draft.json", "--cues", "bad.json", status=2))
 
     def test_raw_to_build_and_revise_in_isolation(self):
         source = ROOT / 'examples' / 'crossing'

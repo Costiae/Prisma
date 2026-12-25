@@ -60,6 +60,29 @@ python prisma.py build build/scenario.json build/novel --font C:/Windows/Fonts/m
 
 现有动作包括 `background`、`show`、`hide`、`music`、`sound` 和 `voice`。`music: null` 停止音乐，每句有署名的对白最多挂一条 `voice`。换场只推进剧情顺序，画面和音乐延续到相应的演出指令。每条文本都有稳定 ID。演出 JSON 可用 `{"by_line_id":{"line-1":[{"voice":"assets/zhouming-line-1.wav"}]}}` 引用稿件中的 `line-1`。旧的编号绑定可在 WebUI 固定到 ID。重复运行时请为 `draft` 选用新的输出文件，为 `build` 选用新的输出目录。
 
+### 分层立绘与站位
+
+独立 Toolkit 支持在一条 `show` 中组合透明素材。下面的角色站在画面左侧，头顶距画面上边缘 6%，身体从原图的第 460 像素开始。
+
+```json
+{
+  "show": {
+    "actor": "茜",
+    "size": [768, 1024],
+    "pos": [0.29, 0.06],
+    "height": 1,
+    "layers": [
+      {"file": "akane/body.png", "at": [0, 460]},
+      {"file": "akane/concerned.png", "at": [0, 0]}
+    ]
+  }
+}
+```
+
+`size` 是组合画布的宽高，`at` 是图层左上角的像素坐标。素材按列表顺序叠放。可选的 `pos` 指定画布顶部中心在屏幕上的相对坐标，默认 `[0.5, 0]`。可选的 `height` 是画布相对屏幕的高度，默认 1。换表情时沿用演员名和站位，再发一次完整的图层列表。相同文件在导出时只打包一份。旧式 `actor` 加 `file` 仍按原规则居中显示。
+
+`review` 的 `actors` 对单图保留文件名，对分层立绘保留完整的 `show` 参数。时间线的 `files` 包含所有可见图层。检查差分时可只改一个表情文件，再用 `review --before` 核对所有受影响的台词，包括立绘沿用到下一句的情况。仍需通过实机画面检查发梢、颈部接缝和站位。
+
 预览需要单独安装 Ren’Py SDK。在 Launcher 里将项目目录设为 `build` 的绝对路径，选择生成的 `novel` 工程。Windows 也可从 SDK 目录运行语法检查，将下例的路径替换为实际工程目录。
 
 ```powershell

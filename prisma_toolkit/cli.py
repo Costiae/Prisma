@@ -6,6 +6,7 @@ import os
 import sys
 from pathlib import Path
 
+from .edition import DEFAULT_SPEC, TARGETS, run_edition
 from .renpy import build_project, render_script
 from .review import review
 from .scenario import draft_scenario, parse_scenario, read_mapping
@@ -28,6 +29,9 @@ def main(*, workspace_factory=None) -> None:
     end.add_argument('--failed', action='store_true')
     commands.add_parser('status', help='show storage use and active runs')
     commands.add_parser('runs', help='list current and completed runs')
+    edition = commands.add_parser('edition', help='check, play, build or transfer an editable work')
+    edition.add_argument('target', choices=TARGETS, nargs='?', default='check')
+    edition.add_argument('--spec', default=DEFAULT_SPEC, help='project-relative edition JSON')
     inspect = commands.add_parser('inspect', help='audit untracked files or read a single manifest')
     inspect.add_argument('id', nargs='?')
     inspect.add_argument('--untracked', action='store_true')
@@ -85,7 +89,9 @@ def main(*, workspace_factory=None) -> None:
                     print(f"Speaker review needed for {len(pending)} quotes (raw lines: {preview})")
             return
         work = Work(args.project or Path.cwd())
-        if args.command == 'start':
+        if args.command == 'edition':
+            emit(run_edition(work, args.target, args.spec, args.run))
+        elif args.command == 'start':
             emit(work.start(args.input))
         elif args.command == 'finish':
             emit(work.finish(args.id, failed=args.failed))

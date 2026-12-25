@@ -17,6 +17,7 @@ from pipeline_plugins import PluginManager
 from pipeline_workflow import PipelineWorkflow
 from plugins.local_portrait import LocalPortrait, NODE as LOCAL_PORTRAIT
 from plugins.portrait_workflow import PortraitWorkflow
+from prisma_toolkit.edition import DEFAULT_SPEC, TARGETS, run_edition
 from prisma_toolkit.workspace import Work, child
 from prisma_workflow import StudioWorkflow, inspect, make_archive
 from production_media import ProductionMedia
@@ -134,6 +135,9 @@ class PrismaMCP:
              'Start returns isolated directories and environment for external tools.',
              self.agent_run, {'project_id': JOB, 'action': enum('init', 'start', 'finish'), 'run_id': JOB,
                               'inputs': schema('array', items=TEXT), 'failed': BOOL}, ('project_id', 'action'))
+        tool('agent_edition', 'Check, build or package a portable edition within an Agent project.',
+             self.agent_edition, {'project_id': JOB, 'target': enum(*TARGETS), 'spec': TEXT, 'run_id': JOB},
+             ('project_id',))
         tool('agent_inspect', 'Show storage use, runs, untracked files or a single Agent run manifest.',
              self.agent_inspect, {'project_id': JOB, 'mode': enum('status', 'runs', 'inspect'), 'run_id': JOB},
              ('project_id',), read_only=True)
@@ -583,6 +587,10 @@ class PrismaMCP:
                 raise ValueError('输入引用须为项目内相对路径。')
             return work.start(inputs)
         return work.finish(data.get('run_id'), failed=data.get('failed', False))
+
+    def agent_edition(self, data):
+        return run_edition(self._agent_work(data), data.get('target', 'check'),
+                           data.get('spec', DEFAULT_SPEC), data.get('run_id'))
 
     def agent_inspect(self, data):
         return self._agent_work(data).inspect(data.get('mode', 'status'), data.get('run_id'))

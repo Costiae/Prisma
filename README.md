@@ -2,7 +2,20 @@
 
 **简体中文** · [English](README.en.md)
 
-Prisma 将小说、剧本和素材整理成可运行的 Ren’Py 工程。可以先生成纯文字版，再制作或导入背景、立绘、CG、配音、BGM 和音效。在项目路线图中逐节点制作、审核和发布，已通过的产物会流入直接下游。
+Prisma 为不同作品复用同一套剧本、演出、审阅和导出工具。创作从独立作品目录开始，Agent 能直接处理文件。需要图形化制作和素材管理时可接入 Studio。
+
+## 从作品目录继续
+
+已有作品在 `direction/edition.json` 指向正式 Scenario，可选演出、角色差分、媒体和交接说明。使用 Python 3.11+ 即可生成离线 HTML 与 Ren’Py 工程，再按需打包到其他设备。作品文件留在各自目录。[从零试做、跨设备接手与校验](docs/portable-edition.md)
+
+```sh
+python -B -m prisma_toolkit --project works/my-novel edition both
+python -B -m prisma_toolkit --project works/my-novel edition pack
+```
+
+用 `edition assets` 生成离线图像检查页，对照同一角色的差分、核对图层、跳转出场位置并导出批注。制作版含未出场的登记图片，普通试读版按 I 可检查已出场图片。
+
+用 [配音盲听与语料准备](docs/voice-lab.md) 比较同一台词的多份录音，试听配乐并导出评审。也可以在独立环境中本地生成日语候选。
 
 ## Agent 制作目录
 
