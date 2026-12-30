@@ -14,7 +14,7 @@ from .workspace import child
 from .web import validate_player, write_player
 
 DEFAULT_SPEC = 'direction/edition.json'
-TARGETS = ('check', 'assets', 'web', 'renpy', 'both', 'pack', 'verify', 'voices', 'voice-data')
+TARGETS = ('check', 'assets', 'web', 'renpy', 'both', 'pack', 'portable', 'verify', 'voices', 'voice-data')
 FIELDS = {'version', 'scenario', 'title', 'cues', 'media', 'font', 'cast', 'style',
           'hide_viewpoint', 'include', 'handoff', 'resolution', 'player', 'images'}
 
@@ -108,9 +108,14 @@ def compile_edition(work, spec, step, *, target="check"):
     return doc, title, report, script, files
 
 
-def run_edition(work, target='check', spec=DEFAULT_SPEC, run_id=None):
+def run_edition(work, target='check', spec=DEFAULT_SPEC, run_id=None, *, voices=None, summary=None, next_action=None):
     if target not in TARGETS:
         raise ValueError('unknown edition target')
+    if target == 'portable':
+        from .portable import package
+        return package(work, spec, voices, run_id=run_id, summary=summary, next_action=next_action)
+    if any(value is not None for value in (voices, summary, next_action)):
+        raise ValueError('voices, summary and next require the portable target')
     if target == 'verify':
         with work.locked():
             return verify(work)

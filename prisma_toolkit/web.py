@@ -46,17 +46,24 @@ def validate_player(options, report):
     return options
 
 
-def write_player(path, title, project_id, report, files, config):
+def write_player(path, title, project_id, report, files, config, *, audio_root=None):
     template = Path(__file__).with_name('player.html').read_text(encoding='utf-8')
     for part in ('shell.css', 'inspector.css', 'reader.js', 'inspector.js', 'home.js', 'mixer.js', 'staging.js'):
         template = template.replace('/*' + part + '*/', Path(__file__).with_name(part).read_text(encoding='utf-8'))
     payload = dict(title=title, project=project_id, size=project_resolution(config),
                    lines=report['timeline'], catalog=config.get('_catalog', {'items': []}),
                    player=config.get('player', {}), media={})
+    if audio_root is not None:
+        # The bundled player and work/ travel together. Standalone previews still inline everything.
+        from urllib.parse import quote
+        template = template.replace('media-src data: blob:', 'media-src data: blob: file:')
     for name, source in files.items():
         mime = TYPES[Path(name).suffix]
+        if audio_root is not None and mime.startswith('audio/'):
+            payload['media'][name] = 'work/' + quote(source.relative_to(audio_root).as_posix())
+            continue
         if mime.startswith('font/'):
             payload['font'] = name
         payload['media'][name] = 'data:' + mime + ';base64,' + base64.b64encode(source.read_bytes()).decode()
     data = json.dumps(payload, ensure_ascii=False, separators=(',', ':'), allow_nan=False)
-    path.write_text(template.replace('__PRISMA_DATA__', data.replace('<', r'\u003c')), encoding='utf-8')
+    path.write_text(template.replace('__PRISMA_DATA__', data.replace('<', r'\u003c')), encoding='utf-8', newline='\n')

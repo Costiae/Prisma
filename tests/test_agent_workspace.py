@@ -21,7 +21,7 @@ class AgentWorkspace(unittest.TestCase):
     def setUp(self):
         temp = TemporaryDirectory()
         self.addCleanup(temp.cleanup)
-        self.home = Path(temp.name)
+        self.home = Path(temp.name).resolve()
         self.root = self.home / 'work'
         self.work = Work.init(self.root)
 
@@ -159,6 +159,13 @@ class AgentWorkspace(unittest.TestCase):
         web = call('agent_edition', target='web')
         self.assertTrue((Path(web['output']) / 'index.html').is_file())
         self.assertEqual(self.cli('edition', 'check')['lines'], web['lines'])
+        portable = call('agent_edition', target='portable', next='Review chapter 1')
+        self.assertTrue(Path(portable['output']).is_file())
+        session = self.cli('start')['id']
+        packed = self.cli('--run', session, 'edition', 'portable', '--next', 'Review chapter 2')
+        self.assertEqual(packed['run_id'], session)
+        self.assertTrue(Path(packed['output']).is_file())
+        self.cli('finish', session)
         with self.assertRaises(ValueError):
             call('agent_edition', spec='../other/entry.json')
         plan = call('agent_clean')

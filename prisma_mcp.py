@@ -135,8 +135,10 @@ class PrismaMCP:
              'Start returns isolated directories and environment for external tools.',
              self.agent_run, {'project_id': JOB, 'action': enum('init', 'start', 'finish'), 'run_id': JOB,
                               'inputs': schema('array', items=TEXT), 'failed': BOOL}, ('project_id', 'action'))
-        tool('agent_edition', 'Check, build or package a portable edition within an Agent project.',
-             self.agent_edition, {'project_id': JOB, 'target': enum(*TARGETS), 'spec': TEXT, 'run_id': JOB},
+        tool('agent_edition', 'Check or build an edition. The portable target includes working assets, decisions, '
+             'reviews and tools for a private handoff. Use pack for declared inputs only.',
+             self.agent_edition, {'project_id': JOB, 'target': enum(*TARGETS), 'spec': TEXT, 'run_id': JOB,
+                                  'voices': TEXT, 'summary': TEXT, 'next': TEXT},
              ('project_id',))
         tool('agent_inspect', 'Show storage use, runs, untracked files or a single Agent run manifest.',
              self.agent_inspect, {'project_id': JOB, 'mode': enum('status', 'runs', 'inspect'), 'run_id': JOB},
@@ -590,7 +592,8 @@ class PrismaMCP:
 
     def agent_edition(self, data):
         return run_edition(self._agent_work(data), data.get('target', 'check'),
-                           data.get('spec', DEFAULT_SPEC), data.get('run_id'))
+                           data.get('spec', DEFAULT_SPEC), data.get('run_id'), voices=data.get('voices'),
+                           summary=data.get('summary'), next_action=data.get('next'))
 
     def agent_inspect(self, data):
         return self._agent_work(data).inspect(data.get('mode', 'status'), data.get('run_id'))

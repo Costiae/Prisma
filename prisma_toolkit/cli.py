@@ -32,6 +32,9 @@ def main(*, workspace_factory=None) -> None:
     edition = commands.add_parser('edition', help='check, play, build or transfer an editable work')
     edition.add_argument('target', choices=TARGETS, nargs='?', default='check')
     edition.add_argument('--spec', default=DEFAULT_SPEC, help='project-relative edition JSON')
+    edition.add_argument('--voices', help='portable: include this listening spec')
+    edition.add_argument('--summary', help='portable: progress summary')
+    edition.add_argument('--next', help='portable: next action on the receiving computer')
     inspect = commands.add_parser('inspect', help='audit untracked files or read a single manifest')
     inspect.add_argument('id', nargs='?')
     inspect.add_argument('--untracked', action='store_true')
@@ -90,7 +93,8 @@ def main(*, workspace_factory=None) -> None:
             return
         work = Work(args.project or Path.cwd())
         if args.command == 'edition':
-            emit(run_edition(work, args.target, args.spec, args.run))
+            emit(run_edition(work, args.target, args.spec, args.run, voices=args.voices,
+                             summary=args.summary, next_action=args.next))
         elif args.command == 'start':
             emit(work.start(args.input))
         elif args.command == 'finish':

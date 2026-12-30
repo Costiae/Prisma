@@ -67,6 +67,7 @@ function importTakes(body){
 }
 function src(name,l=row()){
  const key=l.files[name];
+ if(media[key]?.startsWith('work/'))return media[key];
  if(!mediaURLs.has(key)){
   const [prefix,payload]=media[key].split(',');
   const bytes=Uint8Array.from(atob(payload),c=>c.charCodeAt(0));

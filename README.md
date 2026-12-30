@@ -13,6 +13,8 @@ python -B -m prisma_toolkit --project works/my-novel edition both
 python -B -m prisma_toolkit --project works/my-novel edition pack
 ```
 
+跨设备继续制作时，用 `python -B -m prisma_toolkit --project works/my-novel edition portable --next "审阅第二场"` 生成带工具的 v2 工程。完整包可按 ZIP 解压，打开 START.html 试读。交接包会收录候选素材、批注和决策，转发前请核对清单。[增量传输和分叉检查](prisma_toolkit/bundle/README.md)
+
 用 `edition assets` 生成离线图像检查页，对照同一角色的差分、核对图层、跳转出场位置并导出批注。制作版含未出场的登记图片，普通试读版按 I 可检查已出场图片。
 
 用 [配音盲听与语料准备](docs/voice-lab.md) 比较同一台词的多份录音，试听配乐并导出评审。也可以在独立环境中本地生成日语候选。

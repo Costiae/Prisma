@@ -38,6 +38,12 @@ Git 仓库的 `build/` 用于临时测试、截图和预览。历史文件进入
 
 原有作品无需变更身份。在 direction 增加入口并指向正式稿，运行 `edition check` 后核对 inputs。使用 `edition pack` 生成独立 ZIP，解压到空目录，运行 `edition verify`，按返回的 spec 继续。未列出的原文、旧版本、浏览器状态和运行历史不会自动装入该包。完整备份请保留整个作品目录。运行内的迁移包按候选稿保留，删除前先确认其他设备已接收并校验。[格式与操作示例](portable-edition.md)
 
+### 便携工程 v2
+
+`edition portable` 生成独立的私有交接包，`edition pack` 保持原有的显式输入清单语义。CLI、MCP 的 `agent_edition` 和 WebUI 的 `/api/agent/edition` 共享 portable 目标。可用 `summary`、`next` 和 `voices` 指定进度、下一步和作品内的盲听配置。输出为本次运行 candidates 下的 .prisma 文件。不能直接通过远程接口指定接收目录。
+
+解压后 `project.prisma` 是版本清单，保存父版本、祖先、入口、相对路径和逐文件 SHA-256，工程身份继续使用 work/.prisma/project.json。work/.prisma/tasks.json 是可编辑的任务表，state.json 和 requirements.json 由打包器生成。收录 work/reviews 的已导出批注与制作目录中的候选资料，具体范围见[便携工程说明](../prisma_toolkit/bundle/README.md)。首次从老工程生成完整包，再从已解压的 v2 底本生成增量。只在新目录恢复，保留原件及所需的完整底本。增量不能单独充当备份。校验只用于检测内容变化，执行工具前先确认来源。
+
 ### CLI
 
 独立 Toolkit 只依赖标准库。下面从空目录完成草稿、审阅和试构建，示例为 PowerShell。常规单步调用可省略 `start`、`--run` 和 `finish`，工具会自动创建、关闭本次运行。指定 `--project` 时，draft 和 build 的可选输出名相对于本次 candidates，禁止覆盖或越界。review 默认保存为 review/review.json。再次返工使用新运行。未指定项目时保留原有自由文件模式，其路径由调用者负责。

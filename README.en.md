@@ -13,6 +13,8 @@ python -B -m prisma_toolkit --project works/my-novel edition both
 python -B -m prisma_toolkit --project works/my-novel edition pack
 ```
 
+For a private handoff, run `python -B -m prisma_toolkit --project works/my-novel edition portable --next "Review scene two"`. Extract the resulting .prisma file as ZIP, open START.html, then run `python go.py verify` before editing. This includes tools, candidate assets, reviews and decisions. Check the file list before sharing. Use `python go.py pack --delta --next "Check dialogue"` for a recipient with the unchanged base. Run `python go.py compare UPDATE` and `python go.py restore UPDATE --to NEW_FOLDER` from that base. Keep both copies if revisions diverge.
+
 Use `edition assets` for an offline image inspector with unused registered expressions, side-by-side comparison and per-asset notes. The regular reader opens its on-stage image list with I.
 
 The first command builds an offline HTML reader and a Ren’Py project. The second writes an editable ZIP containing declared inputs and dependencies. Extract into a new directory, then run `python -B -m prisma_toolkit --project PATH edition verify` before editing. Keep full backups separately. [Portable editions and handoff](docs/portable-edition.md)

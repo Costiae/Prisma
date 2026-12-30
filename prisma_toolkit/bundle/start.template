@@ -1,0 +1,27 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none';style-src 'unsafe-inline'">
+<title>$title · Prisma</title>
+<style>
+*{box-sizing:border-box}body{background:#f5f3eb;color:#202e2d;margin:0;font:16px/1.8 system-ui,sans-serif}
+main{width:min(840px,89%);margin:5vh auto 8vh}header,footer{display:flex;justify-content:space-between;flex-wrap:wrap;gap:8px;color:#49615c;font:13px/1.6 ui-monospace,monospace}
+header{border-bottom:1px solid #8fa29c;padding-bottom:15px}b{letter-spacing:.18em}h1{font:500 clamp(38px,7vw,72px)/1.18 Georgia,serif;letter-spacing:-.025em;margin:42px 0 18px;overflow-wrap:anywhere}
+nav{display:flex;gap:10px;flex-wrap:wrap;margin:24px 0 44px}a{color:#145549;text-underline-offset:4px}
+nav a{display:inline-block;border:1px solid #185549;padding:10px 21px;border-radius:6px;text-decoration:none;font-weight:550}nav a:first-child,nav a:hover{color:white;background:#185549}
+section{padding:24px 0;border-top:1px solid #bbc5bd;display:grid;grid-template-columns:24% 1fr;gap:12px}
+h2{font-size:16px;margin:0;color:#176555}pre{margin:0;font:inherit;white-space:pre-wrap;overflow-wrap:anywhere}p{margin:0 0 8px}
+small,details{font-size:14px;color:#495e58}summary{cursor:pointer}code{font-size:14px;user-select:all}footer{margin-top:30px}
+@media(max-width:620px){section{grid-template-columns:1fr}nav{margin-bottom:28px}}
+</style><main>
+<header><b>PRISMA / 作品交接</b><span>工程快照 · $revision</span></header>
+<h1>$title</h1>
+<small>$lines 段文本　·　$count 份作品文件　·　浏览器可离线打开</small>
+<nav><a href="play.html">开始试读 →</a>$audio<a href="$scenario">查看剧本</a><a href="$spec">作品配置</a></nav>
+<section><h2>上次做到哪里</h2><pre>$stage</pre></section>
+<section><h2>下一步</h2><div><pre>$handoff</pre><small><pre>$tasks</pre></small></div></section>
+<section><h2>接着改稿</h2><div><p>把解压后的整个文件夹交给 Agent，告诉它“读 AGENTS.md 和交接说明，核对作品后继续”。</p>
+<p>手动操作时，在本目录运行 <code>python3 go.py verify</code>，然后用文本编辑器修改 work 里的正式稿。运行 <code>python3 go.py preview</code> 打开输出路径查看新预览。</p>
+<small>需要 Python 3.11+ · Windows 可把 python3 换为 py -3 · 重新生成盲听页需要 FFmpeg</small></div></section>
+<section><h2>换设备前</h2><div><p>将导出的批注放进 work/reviews，运行 <code>python3 go.py pack --next "写下下一步"</code>。将 .prisma 包带到新设备，按 ZIP 解压到新目录。已有相同底本时可以追加 --delta 只传变化。</p>
+<details><summary>本次随包带走的文件</summary><pre>$checklist</pre></details></div></section>
+<footer><span>Prisma · 便携工程 v2</span><a href="README.md">迁移说明 ↗</a></footer></main></html>
