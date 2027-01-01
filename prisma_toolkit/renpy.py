@@ -9,6 +9,7 @@ import tempfile
 from pathlib import Path, PureWindowsPath
 
 from .presentation import IMAGE_TYPES, validate_layers
+from .renpy_ui import render_theme
 from .scenario import Scene, resolve_cues
 
 
@@ -215,8 +216,13 @@ def render_script(
     return "\n".join(headers + [""] + body), files
 
 
-def build_project(output: Path, script: str, files: dict) -> None:
-    write_project(output, {'script.rpy': script}, files)
+def build_project(output: Path, script: str, files: dict, *, config=None) -> None:
+    width, height = project_resolution(config)
+    sources = {
+        'script.rpy': script,
+        'prisma_theme.rpy': render_theme(width, height, config, script=script),
+    }
+    write_project(output, sources, files)
 
 
 def write_project(output: Path, sources: dict[str, str], files: dict[str, Path]) -> None:

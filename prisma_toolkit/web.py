@@ -2,6 +2,7 @@
 
 import base64
 import json
+import re
 from pathlib import Path
 
 from .renpy import project_resolution
@@ -9,14 +10,18 @@ from .renpy import project_resolution
 TYPES = {'.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.webp': 'image/webp',
          '.ogg': 'audio/ogg', '.opus': 'audio/ogg', '.mp3': 'audio/mpeg', '.wav': 'audio/wav',
          '.flac': 'audio/flac', '.ttf': 'font/ttf', '.otf': 'font/otf', '.ttc': 'font/collection'}
+HEX_COLOR = re.compile(r'#[0-9a-fA-F]{6}')
 
 
 def validate_player(options, report):
     """The shell accepts declarative data only, never work-local HTML or code."""
     if not isinstance(options, dict) or type(options.get('version')) is not int or options.get('version') != 1:
         raise ValueError('expected player v1 object')
-    if options.keys() - {'version', 'actors', 'music', 'backgrounds', 'scenes', 'lines', 'cover', 'highlights', 'titleBreak'}:
+    if options.keys() - {'version', 'actors', 'music', 'backgrounds', 'scenes', 'lines',
+                         'cover', 'highlights', 'titleBreak', 'accent'}:
         raise ValueError('invalid player v1 options')
+    if 'accent' in options and (not isinstance(options['accent'], str) or not HEX_COLOR.fullmatch(options['accent'])):
+        raise ValueError('expected player accent hex color #RRGGBB')
     for group in ('actors', 'music', 'backgrounds', 'scenes'):
         labels = options.get(group, {})
         if not isinstance(labels, dict) or not all(isinstance(v, str) for v in labels.values()):

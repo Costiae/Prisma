@@ -82,7 +82,7 @@ function board(body){
  select('mode','全部画面',[['poses','角色差分'],['sets','背景原图'],['event','事件 CG'],['empty','无立绘'],['cast','有立绘'],['notes','有意见']]);
  const nav=el('div',body);nav.className='pager';
  const grid=el('div',body);grid.className='grid';
- function mini(parent,label,fn){const b=el('button',parent,label);b.onclick=fn;return b}
+ function mini(parent,label,fn,cls=''){const b=el('button',parent,label);if(cls)b.className=cls;b.onclick=fn;return b}
  const upload=el('input',toolbar);upload.type='file';upload.accept='.json';upload.hidden=true;
  mini(toolbar,'导入意见',()=>upload.click());
  mini(toolbar,'导出意见',exportNotes);
@@ -97,6 +97,7 @@ function board(body){
    if(valid.some(c=>notes.has(c.id)&&notes.get(c.id)!==c.note)&&!confirm('用导入意见覆盖同一台词上的本机意见？'))return;
    for(const c of valid)notes.set(c.id,c.note);
    const stored=save();
+   updateNoteIndicators();
    Object.assign(filters,{scene:'',actor:'',mode:'notes',page:0});
    for(const [i,key] of ['scene','actor','mode'].entries())toolbar.querySelectorAll('select')[i].value=filters[key];
    render();
@@ -141,11 +142,11 @@ function board(body){
   el('small',nav,list.length+(gallery?' 项素材':' / '+shots.length+' 镜头')+'　·　第 '+(filters.page+1)+' / '+pages+' 页');
   mini(nav,'上一组',()=>{filters.page--;render()}).disabled=!filters.page;
   mini(nav,'下一组',()=>{filters.page++;render()}).disabled=filters.page>=pages-1;
-  $('panel').scrollTop=0;
-  if(!list.length)el('p',grid,filters.mode==='notes'?'没有匹配的意见。阅读中选择「写意见」，或在这里导入 review.json。':'没有匹配的画面，请调整筛选条件。');
+  $('body').scrollTop=0;
+  if(!list.length)el('p',grid,filters.mode==='notes'?'没有匹配的意见。阅读中按 N 或点「审查」写意见，或在这里导入 review.json。':'没有匹配的画面，请调整筛选条件。');
   for(const {l,i,preview,title,file,uses} of list.slice(filters.page*12,filters.page*12+12)){
    const card=el('article',grid);
-   const view=mini(card,'',()=>go(i));view.className='stage still';view.style.aspectRatio=width+'/'+height;
+   const view=mini(card,'',()=>go(i),'stage still');view.style.aspectRatio=width+'/'+height;
    view.title='跳到 '+l.id;compose(view,preview||l);
    const details=el('div',card);
    if(preview){
@@ -156,7 +157,7 @@ function board(body){
     pick.style.maxWidth='100%';
     pick.onchange=()=>{view.title='跳到 '+lines[pick.value].id};
     view.onclick=()=>go(Number(pick.value));
-    mini(details,'拆层 / 标记',()=>{go(Number(pick.value));panel('layers')});
+    mini(details,'拆层 / 标记',()=>{go(Number(pick.value));openDock()},'cardAction');
     continue;
    }
    const end=shots[which[i]+1]?.i??lines.length;
@@ -164,9 +165,9 @@ function board(body){
    el('strong',details,sceneName(l)+'　'+(meta(l).event?'CG':Object.keys(l.actors).map(a=>player.actors?.[a]||a).join(' / ')));
    el('small',details,l.id+'　·　'+(end-i)+' 页　'+(player.backgrounds?.[l.background]||l.background||'空景'));
    el('p',details,(l.speaker?l.speaker+'　':'')+l.text);
-   mini(details,'拆层 / 标记',()=>{go(i);panel('layers')});
+   mini(details,'拆层 / 标记',()=>{go(i);openDock()},'cardAction');
    shotAssets(details,i);
-   for(const item of feedback)mini(details,'● '+item.id+'　'+notes.get(item.id),()=>{go(locationOf(item.id));panel('layers')});
+   for(const item of feedback)mini(details,'● '+item.id+'　'+notes.get(item.id),()=>{go(locationOf(item.id));openDock()},'noteChip');
   }
  }
  render();

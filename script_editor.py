@@ -7,6 +7,8 @@ import re
 import shutil
 
 from prisma import asset_destination, quoted, reserved_windows_name, write_project
+from prisma_toolkit.renpy import project_resolution
+from prisma_toolkit.renpy_ui import render_theme
 from script_screens import SCREEN_FILE, VARIABLE_FILE, render_screens, render_variables, screens_from_source, variables_from_source
 from script_story import cut_project_story, edit_story, inspect_project_story, inspect_story, spoken_lines
 
@@ -447,6 +449,18 @@ class ScriptEditor:
         check_paths(sources, managed, aliases)
         if issue := next(self._voice_issues(sources, record['managed_assets']), None):
             raise ValueError(f"{issue['file']}:{issue['line']} {issue['message']}")
+        lowered = {name.casefold() for name in sources}
+        if not lowered & {'prisma_theme.rpy', 'screens.rpy', 'prisma_ui.rpy'}:
+            config = None
+            try:
+                config = self.resources.load_project({'id': project}).get('config')
+            except (FileNotFoundError, KeyError, ValueError):
+                config = None
+            width, height = project_resolution(config)
+            sources = {
+                **sources,
+                'prisma_theme.rpy': render_theme(width, height, config, script=sources.get('script.rpy')),
+            }
         write_project(output, sources, {**managed, **aliases})
 
     def make_archive(self, project, root, record):

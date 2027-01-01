@@ -136,7 +136,7 @@ def run_edition(work, target='check', spec=DEFAULT_SPEC, run_id=None, *, voices=
                 staging.mkdir()
                 (staging / 'review.json').write_text(json.dumps(report, ensure_ascii=False), encoding='utf-8')
                 if target in ('renpy', 'both'):
-                    build_project(staging / 'renpy', script, files)
+                    build_project(staging / 'renpy', script, files, config=doc)
                 if target == 'assets':
                     (staging / 'assets.json').write_text(
                         json.dumps(doc['_catalog'], ensure_ascii=False, indent=2), encoding='utf-8')

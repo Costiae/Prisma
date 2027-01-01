@@ -212,7 +212,7 @@ function assetDetail(shell,item){
   pick.onchange();
   assetButton(aside,'在正文中查看　↗',()=>{
    if(returnPage===null)returnPage=index;
-   $('titlePage').textContent='‹ 结束预览';go(locationOf(pick.value))
+   setPreviewMode('结束预览');go(locationOf(pick.value))
   },'primary');
  }else el('small',aside,'未在实际画面中出场');
  el('h3',aside,'源图与偏移');

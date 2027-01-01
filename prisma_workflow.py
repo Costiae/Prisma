@@ -782,7 +782,7 @@ def make_archive(data, root, resolve_image, *, resources=None, links=None, appro
     if approved_script is not None and script != approved_script:
         raise ValueError('工程内容与已通过的脚本版本不同。请回到脚本生成，预览并通过当前版本。')
     project = root / 'project'
-    build_project(project, script, files)
+    build_project(project, script, files, config=data.get('config'))
     if resources is not None and links is not None:
         used = {}
         for source in files.values():

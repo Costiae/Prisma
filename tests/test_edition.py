@@ -114,14 +114,30 @@ class EditionTests(unittest.TestCase):
         self.spec['player'] = 'direction/player.json'
         self.write()
         player = self.root / self.spec['player']
-        opts = dict(version=1, cover='b', titleBreak=3, highlights={'a': 'Boarding'},
+        opts = dict(version=1, cover='b', titleBreak=3, highlights={'a': 'Boarding'}, accent='#d8b47c',
                     lines={'a': {'fadeMs': 0}, 'd': {'fadeMs': 1750}})
         player.write_text(json.dumps(opts), encoding='utf8')
-        html = (self.output('web') / 'index.html').read_text(encoding='utf8')
+        out = self.output('both')
+        html = (out / 'index.html').read_text(encoding='utf8')
         data = json.loads(html.split('id="payload">')[1].split('</script>')[0])
         self.assertEqual(data['player'], opts)
+        self.assertIn('id="homeRail"', html)
+        self.assertIn('id="startBtn"', html)
+        self.assertIn('id="quitBtn"', html)
+        self.assertIn('data-page="extra"', html)
+        self.assertIn('id="quickMenu"', html)
+        self.assertIn('id="debugSlot"', html)
+        self.assertIn('id="bgmBanner"', html)
+        self.assertIn('id="dock"', html)
+        theme = (out / 'renpy/game/prisma_theme.rpy').read_text(encoding='utf8')
+        self.assertIn('PRISMA_ACCENT = "#d8b47c"', theme)
+        self.assertIn('screen prisma_review_dock():', theme)
+        self.assertIn('screen file_slots(title):', theme)
+        self.assertIn('screen extra():', theme)
+        self.assertIn('key "K_F5" action QuickSave()', theme)
+        self.assertIn('key "K_F11" action Preference("display", "toggle")', theme)
         for change in [{'cover': 'gone'}, {'titleBreak': 0}, {'highlights': {'x': 'gone'}},
-                       {'highlights': {'a': ''}}, {'highlights': []},
+                       {'highlights': {'a': ''}}, {'highlights': []}, {'accent': 'gold'}, {'accent': '#123'},
                        *[{'lines': {'a': {'fadeMs': v}}} for v in [-1, 5001, True, '400']]]:
             with self.subTest(change=change):
                 player.write_text(json.dumps({**opts, **change}), encoding='utf8')
