@@ -13,6 +13,7 @@ from urllib.parse import urlparse
 
 from image_library import artifact_id, timestamp
 from prisma import normalize_scenario, reserved_windows_name
+from prisma_toolkit.palette import validate_palette
 
 
 DOCUMENT_KINDS = ('source', 'scenario', 'cues', 'prompt', 'script', 'script-draft', 'revision', 'pipeline', 'node-version',
@@ -27,6 +28,7 @@ MEDIA_TYPES = {
 ID = re.compile(r'[0-9a-f]{16}|[0-9a-f]{64}')
 DEFAULT_PROJECT_CONFIG = {
     'resolution': {'width': 1280, 'height': 720},
+    'palette': {},
     'llm': {'mode': 'rules', 'base_url': '', 'model': '',
             'temperature': 0.2, 'max_tokens': 4096, 'timeout': 180,
             'system_prompt': ('Convert the supplied novel text into Prisma Scenario JSON version 1. '
@@ -91,6 +93,8 @@ def normalize_project_config(value):
     width, height = resolution.get('width'), resolution.get('height')
     if type(width) is not int or not 640 <= width <= 7680 or type(height) is not int or not 360 <= height <= 4320:
         raise ValueError('项目分辨率须为整数，宽度 640–7680，高度 360–4320。')
+    if config['palette']:
+        validate_palette(config['palette'], '项目配色')
 
     llm = config['llm']
     if not llm.get('provider_id') and llm.get('model') and not llm.get('base_url'):

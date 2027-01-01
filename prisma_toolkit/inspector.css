@@ -20,9 +20,9 @@
 .inspector button:not(:disabled):hover,.inspector a:hover{border-color:var(--accent);color:var(--accent)}
 .inspector button:disabled{opacity:.42;cursor:default}
 .inspector button.primary,.assetTabs button.active{
- background:var(--accent);border-color:var(--accent);color:#14120e;font-weight:600;
+ background:var(--accent);border-color:var(--accent);color:var(--on-accent);font-weight:600;
 }
-.inspector button.primary:hover{filter:brightness(1.06);color:#14120e}
+.inspector button.primary:hover{filter:brightness(1.06);color:var(--on-accent)}
 
 .assetsGrid{display:grid;gap:14px;grid-template-columns:repeat(auto-fill,minmax(min(320px,100%),1fr))}
 .assetsGrid.pose,.assetsGrid.layer{grid-template-columns:repeat(auto-fill,minmax(min(220px,100%),1fr))}
@@ -51,7 +51,7 @@
 .assetLayout aside p{font-size:13px;margin:2px 0}
 .assetLayout textarea{
  display:block;width:100%;border-radius:6px;padding:8px 10px;height:86px;resize:vertical;
- border:1px solid var(--line-strong);background:#0b0d13;color:var(--ink);
+ border:1px solid var(--line-strong);background:var(--input-bg);color:var(--ink);
 }
 .inspector .assetPath{
  font:400 12px/1.4 var(--font-mono);word-break:break-all;text-align:left;width:100%;

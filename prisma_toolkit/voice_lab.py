@@ -8,6 +8,7 @@ import tempfile
 import wave
 from pathlib import Path
 
+from .palette import css_vars
 from .scenario import read_mapping
 from .transfer import member
 from .workspace import child
@@ -107,7 +108,7 @@ def _listen(work, config, source, step, out):
                             alternate=meta.get(key, {}).get('alternate', ''), track=track, variants=variants))
     payload = dict(title=title, project=work.project['id'], methods=methods, samples=samples,
                    tracks=tracks, reference=reference)
-    view = Path(__file__).with_name('voice_lab.html').read_text('utf8')
+    view = Path(__file__).with_name('voice_lab.html').read_text('utf8').replace('/*palette.css*/', css_vars(doc))
     (out/'index.html').write_text(view.replace('__DATA__', json.dumps(
         payload, ensure_ascii=False, allow_nan=False).replace('<',r'\u003c')), 'utf8')
     return dict(lines=len(samples), recordings=len(samples)*len(methods))

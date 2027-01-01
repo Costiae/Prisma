@@ -4,54 +4,47 @@
 <title>$title · Prisma</title>
 <style>
 *{box-sizing:border-box}
-:root{
- --bg:#090b10;--surface:#12151d;--card:#181c27;--ink:#f3f1eb;--ink-2:rgba(243,241,235,.72);
- --ink-3:rgba(243,241,235,.48);--accent:#e2c799;--accent-soft:rgba(226,199,153,.15);
- --line:rgba(255,255,255,.11);--line-strong:rgba(255,255,255,.22);
- --font-sans:system-ui,-apple-system,"PingFang SC","Microsoft YaHei",sans-serif;
- --font-serif:"Songti SC","Noto Serif SC","Source Han Serif CN",Georgia,serif;
- --font-mono:ui-monospace,"SFMono-Regular",Consolas,monospace;
-}
+$palette
 body{
- background:radial-gradient(ellipse at 78% 12%,#1b2030,var(--bg) 62%);
- color:var(--ink);margin:0;min-height:100vh;font:15px/1.75 var(--font-sans);
+ background:radial-gradient(ellipse at 78% 12%,var(--bg-glow),var(--bg) 62%);
+ color:var(--ink);margin:0;min-height:100vh;font:15px/1.75 system-ui,-apple-system,"PingFang SC","Microsoft YaHei",sans-serif;
  -webkit-font-smoothing:antialiased;
 }
 main{width:min(880px,90%);margin:5vh auto 8vh}
 header,footer{
  display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;
- color:var(--ink-3);font:12px/1.6 var(--font-mono);letter-spacing:.08em;
+ color:var(--ink-3);font:12px/1.6 ui-monospace,"SFMono-Regular",Consolas,monospace;letter-spacing:.08em;
 }
 header{border-bottom:1px solid var(--line);padding-bottom:16px}
 b{letter-spacing:.2em;color:var(--accent);font-weight:600}
 .hero{padding:36px 0 32px}
 h1{
- font:600 clamp(32px,5.6vw,58px)/1.22 var(--font-serif);
+ font:600 clamp(32px,5.6vw,58px)/1.22 "Songti SC","Noto Serif SC","Source Han Serif CN",Georgia,serif;
  letter-spacing:.03em;margin:0 0 12px;overflow-wrap:anywhere;color:var(--ink);
 }
 h1:after{
  content:"";display:block;width:36px;height:2px;margin-top:16px;
- background:linear-gradient(90deg,var(--accent),transparent);
+ background:linear-gradient(90deg,var(--accent),var(--secondary));
 }
 .meta{color:var(--ink-2);font-size:13px;letter-spacing:.04em}
 nav{display:flex;gap:10px;flex-wrap:wrap;margin:26px 0 8px}
 a{color:var(--accent);text-underline-offset:4px}
 nav a{
  display:inline-flex;align-items:center;gap:8px;
- border:1px solid var(--line-strong);background:var(--card);color:var(--ink);
+ border:1px solid var(--line-strong);background:var(--surface-3);color:var(--ink);
  padding:10px 20px;border-radius:5px;text-decoration:none;font-weight:500;font-size:14px;
  letter-spacing:.04em;transition:all .16s ease;
 }
 nav a:hover{border-color:var(--accent);color:var(--accent);background:var(--accent-soft)}
 nav a:first-child{
- background:var(--accent);border-color:var(--accent);color:#14120e;font-weight:600;
+ background:var(--accent);border-color:var(--accent);color:var(--on-accent);font-weight:600;
 }
-nav a:first-child:hover{filter:brightness(1.08);color:#14120e}
+nav a:first-child:hover{filter:brightness(1.08);color:var(--on-accent)}
 nav small{align-self:center;color:var(--ink-3);padding:4px 8px}
 .cards{display:grid;gap:12px}
 section{
  padding:20px 24px;border:1px solid var(--line);border-radius:8px;
- background:var(--surface);display:grid;grid-template-columns:22% 1fr;gap:14px;
+ background:var(--surface-2);display:grid;grid-template-columns:22% 1fr;gap:14px;
 }
 h2{font-size:13px;font-weight:600;margin:2px 0 0;color:var(--accent);letter-spacing:.08em}
 pre{margin:0;font:inherit;white-space:pre-wrap;overflow-wrap:anywhere;color:var(--ink)}
@@ -60,10 +53,10 @@ p:last-child{margin-bottom:0}
 small,details{font-size:13px;color:var(--ink-3)}
 details{margin-top:10px;border-top:1px solid var(--line);padding-top:10px}
 summary{cursor:pointer;color:var(--ink-2)}
-details pre{margin-top:10px;font:12px/1.6 var(--font-mono);color:var(--ink-3)}
+details pre{margin-top:10px;font:12px/1.6 ui-monospace,"SFMono-Regular",Consolas,monospace;color:var(--ink-3)}
 code{
- font:13px/1.4 var(--font-mono);user-select:all;
- background:rgba(255,255,255,.06);border:1px solid var(--line);
+ font:13px/1.4 ui-monospace,"SFMono-Regular",Consolas,monospace;user-select:all;
+ background:var(--secondary-soft);border:1px solid var(--line);
  padding:1px 6px;border-radius:4px;color:var(--accent);
 }
 footer{margin-top:28px;padding-top:16px;border-top:1px solid var(--line)}

@@ -12,6 +12,7 @@ from urllib.parse import quote
 from zipfile import BadZipFile, ZipFile
 
 from .edition import DEFAULT_SPEC, compile_edition, run_edition
+from .palette import css_vars
 from .scenario import read_mapping
 from .transfer import member, verify
 from .web import write_player
@@ -116,6 +117,7 @@ def landing(doc, state, queue, meta, names):
     items = ['〔'+{'todo': '待办', 'doing': '进行中', 'done': '完成', 'blocked': '阻塞'}[i['status']]+'〕'+i['title']
              for i in queue['items']]
     return Template((BUNDLE/'start.template').read_text('utf8')).substitute(
+        palette=css_vars(doc),
         title=html.escape(meta['title']), lines=meta['lines'], count=len(names),
         handoff=html.escape(state['next']), stage=html.escape(state['summary']),
         tasks=html.escape('\n'.join(items) or '没有另列的任务'),

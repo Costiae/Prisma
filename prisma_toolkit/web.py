@@ -5,6 +5,7 @@ import json
 import re
 from pathlib import Path
 
+from .palette import css_vars, validate_palette
 from .renpy import project_resolution
 
 TYPES = {'.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.webp': 'image/webp',
@@ -18,10 +19,12 @@ def validate_player(options, report):
     if not isinstance(options, dict) or type(options.get('version')) is not int or options.get('version') != 1:
         raise ValueError('expected player v1 object')
     if options.keys() - {'version', 'actors', 'music', 'backgrounds', 'scenes', 'lines',
-                         'cover', 'highlights', 'titleBreak', 'accent'}:
+                         'cover', 'highlights', 'titleBreak', 'accent', 'palette'}:
         raise ValueError('invalid player v1 options')
     if 'accent' in options and (not isinstance(options['accent'], str) or not HEX_COLOR.fullmatch(options['accent'])):
         raise ValueError('expected player accent hex color #RRGGBB')
+    if 'palette' in options:
+        validate_palette(options['palette'], 'player palette')
     for group in ('actors', 'music', 'backgrounds', 'scenes'):
         labels = options.get(group, {})
         if not isinstance(labels, dict) or not all(isinstance(v, str) for v in labels.values()):
@@ -53,6 +56,7 @@ def validate_player(options, report):
 
 def write_player(path, title, project_id, report, files, config, *, audio_root=None):
     template = Path(__file__).with_name('player.html').read_text(encoding='utf-8')
+    template = template.replace('/*palette.css*/', css_vars(config))
     for part in ('shell.css', 'inspector.css', 'reader.js', 'inspector.js', 'home.js', 'mixer.js', 'staging.js'):
         template = template.replace('/*' + part + '*/', Path(__file__).with_name(part).read_text(encoding='utf-8'))
     payload = dict(title=title, project=project_id, size=project_resolution(config),

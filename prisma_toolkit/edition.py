@@ -5,6 +5,7 @@ import tempfile
 from pathlib import Path
 
 from .image_catalog import image_catalog
+from .palette import validate_palette
 from .presentation import IMAGE_TYPES, prepare, validate_layers
 from .renpy import build_project, render_script
 from .review import review
@@ -16,7 +17,7 @@ from .web import validate_player, write_player
 DEFAULT_SPEC = 'direction/edition.json'
 TARGETS = ('check', 'assets', 'web', 'renpy', 'both', 'pack', 'portable', 'verify', 'voices', 'voice-data')
 FIELDS = {'version', 'scenario', 'title', 'cues', 'media', 'font', 'cast', 'style',
-          'hide_viewpoint', 'include', 'handoff', 'resolution', 'player', 'images'}
+          'hide_viewpoint', 'include', 'handoff', 'resolution', 'player', 'images', 'palette'}
 
 
 def compile_edition(work, spec, step, *, target="check"):
@@ -97,6 +98,8 @@ def compile_edition(work, spec, step, *, target="check"):
                                   asset_resolver=resolve, source_map=points, asset_map=assets,
                                   config=doc, resolve_font=False)
     report = review(points, assets)
+    if 'palette' in doc:
+        validate_palette(doc['palette'], 'edition palette')
     if 'player' in doc:
         doc['player'] = validate_player(read_mapping(source(doc['player'])), report)
     if target in ('assets', 'web', 'both'):

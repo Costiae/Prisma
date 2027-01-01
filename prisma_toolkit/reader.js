@@ -5,16 +5,85 @@ const {title,project,lines,size,media,font,player,catalog} = JSON.parse($('paylo
 const [width,height] = size;
 document.title = title;
 $('frame').style.cssText = 'aspect-ratio:'+width+'/'+height+';width:min(100vw,'+(100*width/height)+'dvh)';
-if(player.accent){
+const PALETTE_PRESETS={
+ nocturne:{tone:'dark',font:'sans',primary:'#e2c799',secondary:'#4e6282',label:'影院夜幕'},
+ sakura:{tone:'light',font:'sans',primary:'#c4536e',secondary:'#5b82a8',label:'明朗校园'},
+ ivory:{tone:'light',font:'serif',primary:'#236658',secondary:'#a87b4f',label:'文库暖纸'},
+ cyber:{tone:'dark',font:'sans',primary:'#5ce1e6',secondary:'#e05a98',label:'雨夜霓虹'},
+ crimson:{tone:'dark',font:'serif',primary:'#dc5462',secondary:'#6d5f8d',label:'绯红悬疑'},
+ vermilion:{tone:'light',font:'serif',primary:'#b93b32',secondary:'#4d6458',label:'和风朱墨'},
+ forest:{tone:'dark',font:'serif',primary:'#9cd08c',secondary:'#478487',label:'秘境森绿'},
+ ocean:{tone:'dark',font:'sans',primary:'#7ec8e3',secondary:'#3c6e91',label:'夏海晴岚'}
+};
+const activePalette=(()=>{
+ const p=player.palette||{};
+ const base=PALETTE_PRESETS[p.preset]||PALETTE_PRESETS.nocturne;
+ return {
+  preset:PALETTE_PRESETS[p.preset]?p.preset:'nocturne',
+  tone:p.tone==='light'||p.tone==='dark'?p.tone:base.tone,
+  font:p.font==='serif'||p.font==='sans'?p.font:base.font,
+  primary:p.primary||player.accent||base.primary,
+  secondary:p.secondary||base.secondary
+ };
+})();
+let workFontLoaded=false;
+function applyStoryFont(styleName){
+ const base=styleName==='serif'?'var(--font-serif)':'var(--font-sans)';
  const root=document.documentElement.style;
- root.setProperty('--accent',player.accent);
- root.setProperty('--accent-soft','color-mix(in srgb,'+player.accent+' 16%,transparent)');
- root.setProperty('--accent-border','color-mix(in srgb,'+player.accent+' 44%,transparent)');
+ root.setProperty('--font-story',workFontLoaded?'"WorkFont",'+base:base);
+ root.setProperty('--font-title',workFontLoaded?'"WorkFont",var(--font-serif)':'var(--font-serif)');
+}
+function applyLivePalette(spec){
+ const toRgb=h=>[parseInt(h.slice(1,3),16),parseInt(h.slice(3,5),16),parseInt(h.slice(5,7),16)];
+ const toHex=c=>'#'+c.map(v=>Math.max(0,Math.min(255,Math.round(v))).toString(16).padStart(2,'0')).join('');
+ const mix=(a,b,w)=>a.map((v,i)=>v*(1-w)+b[i]*w);
+ const rgba=(c,a)=>'rgba('+c.map(v=>Math.round(v)).join(',')+','+a+')';
+ const lum=c=>{const f=v=>{const s=v/255;return s<=.03928?s/12.92:((s+.055)/1.055)**2.4};return .2126*f(c[0])+.7152*f(c[1])+.0722*f(c[2])};
+ const pri=toRgb(spec.primary), sec=toRgb(spec.secondary), light=spec.tone==='light';
+ const onAcc=lum(pri)>.34?'#14120e':'#ffffff';
+ const root=document.documentElement.style;
+ const set=(k,v)=>root.setProperty(k,v);
+ let bg,glow,s2,s3,card,inp,ink,scrim;
+ if(light){
+  const paper=[246,244,239], deep=[26,30,38];
+  bg=mix(paper,sec,.07); glow=mix([255,255,255],sec,.14); s2=mix(paper,sec,.04);
+  s3=mix([233,230,223],sec,.10); card=mix([255,254,251],sec,.04); inp=mix([255,255,255],sec,.03);
+  ink=mix(deep,sec,.12); scrim=mix(paper,sec,.06);
+  set('--ink-2',rgba(ink,.76)); set('--ink-3',rgba(ink,.52)); set('--mind-ink',toHex(mix(ink,sec,.36)));
+  set('--line',rgba(ink,.13)); set('--line-strong',rgba(ink,.24)); set('--hover-bg',rgba(ink,.06));
+  set('--rail-top',rgba(s2,.88)); set('--rail-bot',rgba(bg,.78)); set('--hud-bg',rgba(s2,.78));
+  set('--panel-bg',rgba(bg,.94)); set('--log-bg',rgba(bg,.86)); set('--nav-bg',rgba(s2,.96));
+  set('--scrim-1',rgba(scrim,.28)); set('--scrim-2',rgba(scrim,.64)); set('--scrim-3',rgba(scrim,.84));
+  set('--veil-a',rgba(bg,.24)); set('--veil-b',rgba(bg,.46)); set('--top-fade',rgba(bg,.22));
+  set('--text-shadow','0 1px 4px rgba(255,255,255,.92),0 0 14px rgba(255,255,255,.72)'); set('--title-shadow','0 2px 16px rgba(255,255,255,.60)');
+  set('--particle-core',spec.primary); set('--particle-glow',rgba(sec,.58));
+  set('--warn','#c46b1a'); set('--danger','#c73e3a');
+ }else{
+  const obs=[9,11,16];
+  bg=mix(obs,sec,.08); glow=mix([34,40,54],sec,.26); s2=mix([17,20,28],sec,.10);
+  s3=mix([27,31,43],sec,.14); card=mix([20,24,34],sec,.11); inp=mix([10,12,18],sec,.07);
+  ink=[243,241,235]; scrim=mix([8,10,15],sec,.11);
+  set('--ink-2',rgba(ink,.74)); set('--ink-3',rgba(ink,.48)); set('--mind-ink',toHex(mix(ink,pri,.24)));
+  set('--line','rgba(255,255,255,.11)'); set('--line-strong','rgba(255,255,255,.22)'); set('--hover-bg','rgba(255,255,255,.08)');
+  set('--rail-top',rgba(s2,.86)); set('--rail-bot',rgba(bg,.72)); set('--hud-bg',rgba(bg,.62));
+  set('--panel-bg',rgba(bg,.90)); set('--log-bg',rgba(bg,.80)); set('--nav-bg',rgba(s2,.95));
+  set('--scrim-1',rgba(scrim,.22)); set('--scrim-2',rgba(scrim,.56)); set('--scrim-3',rgba(scrim,.78));
+  set('--veil-a',rgba(bg,.42)); set('--veil-b',rgba(bg,.58)); set('--top-fade',rgba(bg,.30));
+  set('--text-shadow','0 1px 3px rgba(0,0,0,.88),0 2px 14px rgba(0,0,0,.64)'); set('--title-shadow','0 4px 24px rgba(0,0,0,.42)');
+  set('--particle-core','#fff8eb'); set('--particle-glow',rgba(pri,.72));
+  set('--warn','#f0a45d'); set('--danger','#e37362');
+ }
+ set('--bg',toHex(bg)); set('--bg-glow',toHex(glow)); set('--surface-2',toHex(s2)); set('--surface-3',toHex(s3));
+ set('--card-bg',rgba(card,.90)); set('--card-solid',toHex(card)); set('--input-bg',toHex(inp));
+ set('--ink',toHex(ink)); set('--accent',spec.primary); set('--on-accent',onAcc);
+ set('--accent-soft',rgba(pri,light?.13:.16)); set('--accent-border',rgba(pri,light?.48:.45));
+ set('--secondary',spec.secondary); set('--secondary-soft',rgba(sec,light?.13:.16)); set('--secondary-border',rgba(sec,.42));
+ applyStoryFont(spec.font);
 }
 if(font){
  const family = new FontFace('WorkFont','url('+media[font]+')');
  document.fonts.add(family);
- family.load().then(()=> $('ui').style.fontFamily='WorkFont,var(--font-sans)').catch(()=>{});
+ family.load().then(()=>{workFontLoaded=true;applyStoryFont(activePalette.font)}).catch(()=>{});
 }
 const storeKey = 'prisma.read.1.'+project;
 const notes = new Map(), layers = [];
@@ -120,6 +189,43 @@ function renderDock(){
  const audioCard=el('div',body);audioCard.className='dockCard';
  el('div',audioCard,'配乐：'+(l.music?.file||l.music||'无')).className='metaLine';
  el('div',audioCard,'语音 / 音效：'+([localTakes.get(l.id)?.name||l.voice,...l.sounds].filter(Boolean).join('、')||'无')).className='metaLine';
+
+ const palBox=el('details',body);palBox.className='paletteBox';
+ el('summary',palBox,'配色试色 · Color Set');
+ const pGrid=el('div',palBox);pGrid.className='paletteGrid';
+ const presetLab=el('label',pGrid,'题材预设');
+ const presetSel=el('select',presetLab);
+ for(const [k,v] of Object.entries(PALETTE_PRESETS))presetSel.add(new Option(v.label+' ('+k+')',k));
+ presetSel.value=activePalette.preset;
+ const toneLab=el('label',pGrid,'基底极性');
+ const toneSel=el('select',toneLab);
+ toneSel.add(new Option('黑底 · dark','dark'));toneSel.add(new Option('白底 · light','light'));
+ toneSel.value=activePalette.tone;
+ const fontLab=el('label',pGrid,'正文字体');
+ const fontSel=el('select',fontLab);
+ fontSel.add(new Option('现代黑体 · sans','sans'));fontSel.add(new Option('文库宋体 · serif','serif'));
+ fontSel.value=activePalette.font;
+ const priLab=el('label',pGrid,'主色 Primary');
+ const priIn=el('input',priLab);priIn.type='color';priIn.value=activePalette.primary;
+ const secLab=el('label',pGrid,'次要色 Secondary');
+ const secIn=el('input',secLab);secIn.type='color';secIn.value=activePalette.secondary;
+ presetSel.onchange=()=>{
+  const p=PALETTE_PRESETS[presetSel.value];
+  Object.assign(activePalette,{preset:presetSel.value,tone:p.tone,font:p.font,primary:p.primary,secondary:p.secondary});
+  toneSel.value=p.tone;fontSel.value=p.font;priIn.value=p.primary;secIn.value=p.secondary;
+  applyLivePalette(activePalette);
+ };
+ const syncColor=()=>{
+  activePalette.tone=toneSel.value;activePalette.font=fontSel.value;activePalette.primary=priIn.value;activePalette.secondary=secIn.value;
+  applyLivePalette(activePalette);
+ };
+ toneSel.onchange=syncColor;fontSel.onchange=syncColor;priIn.oninput=syncColor;secIn.oninput=syncColor;
+ const copyBtn=el('button',palBox,'复制 palette JSON');copyBtn.className='btnGhost';
+ copyBtn.onclick=()=>{
+  const out={palette:{tone:activePalette.tone,font:activePalette.font,primary:activePalette.primary,secondary:activePalette.secondary}};
+  const snippet=JSON.stringify(out,null,2);
+  navigator.clipboard?.writeText(snippet).then(()=>notice('已复制 palette JSON')).catch(()=>download('palette.json',out));
+ };
 }
 function openDock(){
  if(!$('home').hidden)go(index);

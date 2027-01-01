@@ -9,6 +9,7 @@ prisma_toolkit/image_catalog.py
 prisma_toolkit/inspector.css
 prisma_toolkit/inspector.js
 prisma_toolkit/mixer.js
+prisma_toolkit/palette.py
 prisma_toolkit/player.html
 prisma_toolkit/presentation.py
 prisma_toolkit/qwen_voice.py

@@ -138,11 +138,33 @@ class EditionTests(unittest.TestCase):
         self.assertIn('key "K_F11" action Preference("display", "toggle")', theme)
         for change in [{'cover': 'gone'}, {'titleBreak': 0}, {'highlights': {'x': 'gone'}},
                        {'highlights': {'a': ''}}, {'highlights': []}, {'accent': 'gold'}, {'accent': '#123'},
+                       {'palette': {'preset': 'unknown'}}, {'palette': {'tone': 'sepia'}},
+                       {'palette': {'font': 'mono'}}, {'palette': {'primary': 'red'}},
+                       {'palette': {'secondary': '#12345'}}, {'palette': {'extra': 1}},
                        *[{'lines': {'a': {'fadeMs': v}}} for v in [-1, 5001, True, '400']]]:
             with self.subTest(change=change):
                 player.write_text(json.dumps({**opts, **change}), encoding='utf8')
                 with self.assertRaisesRegex(ValueError, 'player'):
                     self.output('web')
+
+    def test_palette_color_set_drives_html_and_renpy_tokens(self):
+        self.spec['player'] = 'direction/player.json'
+        self.write()
+        opts = dict(version=1, palette=dict(preset='sakura', tone='light', font='serif', primary='#c4536e', secondary='#5b82a8'))
+        (self.root / self.spec['player']).write_text(json.dumps(opts), encoding='utf8')
+        out = self.output('both')
+        html = (out / 'index.html').read_text(encoding='utf8')
+        self.assertNotIn('/*palette.css*/', html)
+        self.assertIn('--accent:#c4536e', html)
+        self.assertIn('--secondary:#5b82a8', html)
+        self.assertIn('--on-accent:#ffffff', html)
+        self.assertIn('--font-story:"Source Han Serif SC"', html)
+        theme = (out / 'renpy/game/prisma_theme.rpy').read_text(encoding='utf8')
+        self.assertIn('PRISMA_TONE = "light"', theme)
+        self.assertIn('PRISMA_ACCENT = "#c4536e"', theme)
+        self.assertIn('PRISMA_SECONDARY = "#5b82a8"', theme)
+        self.assertIn('PRISMA_ON_ACCENT = "#ffffff"', theme)
+        self.assertIn('PRISMA_SCRIM_6 =', theme)
 
     def test_asset_inspector_uses_identity_and_never_scans_directory(self):
         cast = self.spec['cast']['ferryman']

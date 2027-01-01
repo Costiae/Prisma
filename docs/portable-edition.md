@@ -118,7 +118,7 @@ Invoke-Item -LiteralPath (Join-Path $check.output index.html)
 }
 ```
 
-仅 version 必填。cover 用已有台词编号选择标题画面，缺省使用第一页。titleBreak 可指定标题在第几个字符后断行。accent 可选填 `#RRGGBB` 十六进制强调色（同时作用于离线播放器与 Ren’Py 默认界面，缺省使用中性暖金色 `#e2c799`）。highlights 用编号和显示名指定首页试听场景，建议选两幕。试听期间保留正篇进度，可在存读中切换到正篇。lines 按台词 ID 索引。fadeMs 指定这一页换曲时的淡入淡出毫秒数，默认 550，范围 0 到 5000，0 直接切换。alternate 为已排版的日文，缺省时显示原文。alternateSpeaker 缺省时姓名框留空，正文原位不动。thought 标识心声，event 标识 CG，center 指定单页居中，particles 为 0、1 或 2。上述选项只用于网页，Ren’Py 和网页共享基本场面、表情、原文与音轨。
+仅 version 必填。cover 用已有台词编号选择标题画面，缺省使用第一页。titleBreak 可指定标题在第几个字符后断行。`palette` 按 70/25/5 色彩构成定义整套作品的 UI 设计语言（可写在 `player.json`、`edition.json` 或 Studio 项目配置中，同时作用于离线播放器、Ren’Py 主题、`START.html` 与配音盲听页）：支持 `tone`（`"dark"` 黑底 / `"light"` 白底）、`font`（`"sans"` 现代黑体 / `"serif"` 文库宋体）、`primary`（主色 `#RRGGBB`）、`secondary`（次要氛围与基底微染色 `#RRGGBB`）与内建题材预设 `preset`（`nocturne`、`sakura`、`ivory`、`cyber`、`crimson`、`vermilion`、`forest`、`ocean`）；省略时默认 `nocturne`，兼容旧字段 `accent`。highlights 用编号和显示名指定首页试听场景，建议选两幕。试听期间保留正篇进度，可在存读中切换到正篇。lines 按台词 ID 索引。fadeMs 指定这一页换曲时的淡入淡出毫秒数，默认 550，范围 0 到 5000，0 直接切换。alternate 为已排版的日文，缺省时显示原文。alternateSpeaker 缺省时姓名框留空，正文原位不动。thought 标识心声，event 标识 CG，center 指定单页居中，particles 为 0、1 或 2。上述选项只用于网页，Ren’Py 和网页共享基本场面、表情、原文与音轨。
 
 - 通用快捷操作：`Space` / `Enter` / `→` / 滚轮下推进，`←` / `Backspace` 返回上句，`B` / `PgUp` / 滚轮上打开回看，`F5` (`Q`) 快速存档，`F9` (`Shift+Q`) 快速读档，`S` (`F2`) 存档，`L` (`F3`) 加载，`A` 自动阅读，长按 `Ctrl` 或 `Tab` 快进，`H` 或右键隐藏对话框，`V` 重播配音，`M` 静音，`G` 鉴赏，`C` 设置，`F11` / `Alt+Enter` 切换全屏。
 - 制作审查操作：阅读中按 `N` 或 `Shift+D` 呼出非遮挡右侧拆层与意见停靠坞（舞台不变暗，支持实时开关图层与按台词 ID 写意见），`R` 打开演出表，`I` 打开图像资产检查器，`[` / `]` 逐镜跳转。演出表支持导入/导出 `review.json`，存读支持多页缩略图槽位及跨设备 `progress.json` 导入导出。
